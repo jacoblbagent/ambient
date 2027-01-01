@@ -109,7 +109,6 @@
 </button>
 
 <div id="menu" role="menu" aria-label="Animation" aria-hidden="true">
-  <div class="cap">Animation</div>
   <div id="modes"></div>
   <div class="sep" role="separator"></div>
   <button id="fs" type="button" role="menuitem">
@@ -122,7 +121,20 @@
 (() => {
   'use strict';
 
-  const MODES = ['Ripples', 'Aurora', 'Caustics', 'Mist', 'Bloom', 'Plankton'];
+  // s = shader scene index; group = menu section
+  const MODES = [
+    { name: 'Ripples',  s: 0, group: 'Animation' },
+    { name: 'Caustics', s: 6, group: 'Animation' },
+    { name: 'Mist',     s: 7, group: 'Animation' },
+    { name: 'Bloom',    s: 8, group: 'Animation' },
+    { name: 'Plankton', s: 9, group: 'Animation' },
+    { name: 'Aurora',       s: 1, group: 'Aurora' },
+    { name: 'Aurora Rose',  s: 2, group: 'Aurora' },
+    { name: 'Aurora Ember', s: 3, group: 'Aurora' },
+    { name: 'Aurora Ice',   s: 4, group: 'Aurora' },
+    { name: 'Aurora Storm', s: 5, group: 'Aurora' }
+  ];
+  const GROUPS = ['Animation', 'Aurora'];
   const STORE = 'ambient.mode';
 
   /* ------------------------------------------------------------------ shader */
@@ -190,29 +202,59 @@ vec3 modeRipples(vec2 q){
   return col;
 }
 
-/* ---------- 1: aurora ---------- */
+/* ---------- 1-5: aurora moods ---------- */
 
-vec3 modeAurora(vec2 q){
-  vec3 col = mix(vec3(0.004, 0.007, 0.014), vec3(0.012, 0.020, 0.034), smoothstep(-0.9, 0.9, q.y));
+// one aurora field, retuned per mood: rate = drift speed, warp = band bend,
+// freq = streak density, sharp = how fast rays fade above the band
+vec3 aurora(vec2 q, float rate, float warp, float freq, float sharp,
+            vec3 low, vec3 high, vec3 skyLow, vec3 skyHigh, float gain){
+  float t = uTime * rate;
+  vec3 col = mix(skyLow, skyHigh, smoothstep(-0.9, 0.9, q.y));
   float acc = 0.0;
   for (int i = 0; i < 4; i++){
     float fi = float(i);
     float x = q.x + fi * 0.21;
     float curve = 0.16 - fi * 0.10
-                + 0.20 * sin(x * 0.75 + uTime * 0.07 + fi * 1.9)
-                + 0.05 * sin(x * 1.9 - uTime * 0.05 + fi * 0.8);
+                + warp * (0.20 * sin(x * 0.75 + t * 0.07 + fi * 1.9)
+                        + 0.05 * sin(x * 1.9 - t * 0.05 + fi * 0.8));
     float d = q.y - curve;
-    float dd = d < 0.0 ? d * 0.55 : d * 1.35;     // rays hang below the band
+    float dd = d < 0.0 ? d * 0.55 : d * sharp;     // rays hang below the band
     float curtain = exp(-dd * dd * 30.0);
-    float streaks = 0.22 + 0.78 * sqrt(abs(sin(x * 5.0 + 1.4 * sin(x * 1.7 + uTime * 0.07 + fi) + fi * 2.7)));
+    float streaks = 0.22 + 0.78 * sqrt(abs(sin(x * freq + 1.4 * sin(x * 1.7 + t * 0.07 + fi) + fi * 2.7)));
     acc += curtain * streaks * (0.55 - fi * 0.06);
   }
-  vec3 tint = mix(vec3(0.07, 0.36, 0.31), vec3(0.15, 0.20, 0.46), smoothstep(0.15, 0.75, q.y));
-  col += tint * acc * 0.58;
+  vec3 tint = mix(low, high, smoothstep(0.15, 0.75, q.y));
+  col += tint * acc * gain;
   return col;
 }
 
-/* ---------- 2: caustics ---------- */
+vec3 modeAurora(vec2 q){           // 1: Aurora, steady teal
+  return aurora(q, 1.0, 1.0, 5.0, 1.35,
+    vec3(0.07, 0.36, 0.31), vec3(0.15, 0.20, 0.46),
+    vec3(0.004, 0.007, 0.014), vec3(0.012, 0.020, 0.034), 0.58);
+}
+vec3 modeAuroraRose(vec2 q){       // 2: Aurora Rose, slow magenta drift
+  return aurora(q, 0.85, 0.90, 5.5, 1.35,
+    vec3(0.40, 0.10, 0.30), vec3(0.30, 0.14, 0.55),
+    vec3(0.010, 0.006, 0.018), vec3(0.024, 0.014, 0.040), 0.55);
+}
+vec3 modeAuroraEmber(vec2 q){      // 3: Aurora Ember, warm amber over rust
+  return aurora(q, 0.70, 1.15, 4.2, 1.35,
+    vec3(0.45, 0.22, 0.08), vec3(0.35, 0.10, 0.22),
+    vec3(0.012, 0.006, 0.006), vec3(0.028, 0.014, 0.016), 0.52);
+}
+vec3 modeAuroraIce(vec2 q){        // 4: Aurora Ice, thin pale cyan, nearly still
+  return aurora(q, 0.55, 0.80, 6.5, 1.60,
+    vec3(0.24, 0.44, 0.50), vec3(0.42, 0.52, 0.68),
+    vec3(0.004, 0.008, 0.014), vec3(0.014, 0.024, 0.038), 0.50);
+}
+vec3 modeAuroraStorm(vec2 q){      // 5: Aurora Storm, fast violet over cold blue
+  return aurora(q, 1.60, 1.35, 7.5, 1.20,
+    vec3(0.08, 0.30, 0.45), vec3(0.34, 0.10, 0.42),
+    vec3(0.006, 0.007, 0.016), vec3(0.020, 0.014, 0.036), 0.62);
+}
+
+/* ---------- 6: caustics ---------- */
 
 vec3 modeCaustics(vec2 q){
   vec2 p = q * 1.45;
@@ -231,7 +273,7 @@ vec3 modeCaustics(vec2 q){
   return col;
 }
 
-/* ---------- 3: mist ---------- */
+/* ---------- 7: mist ---------- */
 
 vec3 modeMist(vec2 q){
   vec3 col = mix(vec3(0.006, 0.010, 0.014), vec3(0.030, 0.040, 0.042), smoothstep(-0.95, 0.95, q.y));
@@ -252,7 +294,7 @@ vec3 modeMist(vec2 q){
   return col;
 }
 
-/* ---------- 4: bloom (ink in water) ---------- */
+/* ---------- 8: bloom (ink in water) ---------- */
 
 vec3 modeBloom(vec2 q){
   float t = uTime * 0.06;
@@ -272,7 +314,7 @@ vec3 modeBloom(vec2 q){
   return col;
 }
 
-/* ---------- 5: plankton ---------- */
+/* ---------- 9: plankton ---------- */
 
 vec3 modePlankton(vec2 q){
   float t = uTime;
@@ -307,9 +349,13 @@ void main(){
   vec3 col;
   if (uMode < 0.5)      col = modeRipples(q);
   else if (uMode < 1.5) col = modeAurora(q);
-  else if (uMode < 2.5) col = modeCaustics(q);
-  else if (uMode < 3.5) col = modeMist(q);
-  else if (uMode < 4.5) col = modeBloom(q);
+  else if (uMode < 2.5) col = modeAuroraRose(q);
+  else if (uMode < 3.5) col = modeAuroraEmber(q);
+  else if (uMode < 4.5) col = modeAuroraIce(q);
+  else if (uMode < 5.5) col = modeAuroraStorm(q);
+  else if (uMode < 6.5) col = modeCaustics(q);
+  else if (uMode < 7.5) col = modeMist(q);
+  else if (uMode < 8.5) col = modeBloom(q);
   else                  col = modePlankton(q);
 
   vec2 vq = q * vec2(0.62, 0.85);
@@ -330,9 +376,9 @@ void main(){
   });
 
   const stored = localStorage.getItem(STORE);
-  let mode = MODES.indexOf(stored || 'Ripples');
+  let mode = MODES.findIndex((m) => m.name === (stored || 'Ripples'));
   if (mode < 0) mode = 0;
-  if (stored !== MODES[mode]) localStorage.setItem(STORE, MODES[mode]);
+  if (stored !== MODES[mode].name) localStorage.setItem(STORE, MODES[mode].name);
   let quality = 0.66;
   let elapsed = 0;
   let rafId = 0;
@@ -383,7 +429,7 @@ void main(){
           fit();
           gl.uniform2f(uRes, canvas.width, canvas.height);
           gl.uniform1f(uTime, t);
-          gl.uniform1f(uMode, mode);
+          gl.uniform1f(uMode, MODES[mode].s);
           gl.drawArrays(gl.TRIANGLES, 0, 3);
         };
       } else {
@@ -592,20 +638,36 @@ void main(){
 
   function close() { closeMenu(); }
 
-  MODES.forEach((name, i) => {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.setAttribute('role', 'menuitemradio');
-    b.setAttribute('aria-checked', String(i === mode));
-    b.innerHTML = '<span>' + name + '</span><span class="mark"></span>';
-    b.addEventListener('click', () => {
-      mode = i;
-      localStorage.setItem(STORE, name);
-      [...list.children].forEach((el, j) => el.setAttribute('aria-checked', String(j === i)));
-      if (reduceMotion.matches) draw(elapsed);
-      close();
+  GROUPS.forEach((group, gi) => {
+    if (gi) {
+      const sep = document.createElement('div');
+      sep.className = 'sep';
+      sep.setAttribute('role', 'separator');
+      list.appendChild(sep);
+    }
+    const cap = document.createElement('div');
+    cap.className = 'cap';
+    cap.textContent = group;
+    list.appendChild(cap);
+    MODES.forEach((m, i) => {
+      if (m.group !== group) return;
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.setAttribute('role', 'menuitemradio');
+      b.setAttribute('aria-checked', String(i === mode));
+      b.dataset.mode = i;
+      b.innerHTML = '<span>' + m.name + '</span><span class="mark"></span>';
+      b.addEventListener('click', () => {
+        mode = i;
+        localStorage.setItem(STORE, m.name);
+        list.querySelectorAll('button[data-mode]').forEach((el) => {
+          el.setAttribute('aria-checked', String(Number(el.dataset.mode) === i));
+        });
+        if (reduceMotion.matches) draw(elapsed);
+        close();
+      });
+      list.appendChild(b);
     });
-    list.appendChild(b);
   });
 
   peek.addEventListener('click', (e) => {

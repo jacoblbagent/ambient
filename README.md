@@ -12,7 +12,12 @@ Open the page on the monitor, press `F` (or pick Fullscreen from the menu) to fi
 The small button in the top-left corner opens a popover that switches the animation:
 
 - **Ripples** — slow concentric rings on dark water (default)
-- **Aurora** — soft vertical rays hanging from a drifting band
+- **Aurora** section:
+  - **Aurora** — soft vertical rays hanging from a drifting band, steady teal
+  - **Aurora Rose** — slow magenta drift, violet sky
+  - **Aurora Ember** — warm amber rays over rust
+  - **Aurora Ice** — thin pale cyan bands, nearly still
+  - **Aurora Storm** — fast violet curtains over cold blue
 - **Caustics** — thin wavering light filaments
 - **Mist** — warm light shafts fanning through drifting fog
 - **Bloom** — luminous ink plumes spreading through water
