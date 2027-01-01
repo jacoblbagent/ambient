@@ -674,7 +674,7 @@ void main(){
     }
   });
   document.addEventListener('pointerdown', (e) => {
-    if (open && !menu.contains(e.target) && e.target !== peek) closeMenu();
+    if (open && !menu.contains(e.target) && !peek.contains(e.target)) closeMenu();
   });
   addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && open) { closeMenu(); peek.blur(); return; }
