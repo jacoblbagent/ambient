@@ -449,6 +449,8 @@ void main(){
 
   // slow=3 in the query string dilates the liquid timeline (used for frame-by-frame checks)
   const SPEED = Math.max(0.2, Math.min(8, parseFloat(new URLSearchParams(location.search).get('slow')) || 1));
+  // base pace of the liquid popover animation, <1 = faster
+  const PACE = 0.55;
   const A = window.anime;
   let open = false;
   let tl = null;
@@ -518,7 +520,7 @@ void main(){
     menu.classList.remove('open');
     menu.style.opacity = '0';
 
-    const s = SPEED;
+    const s = SPEED * PACE;
     tl = A.createTimeline({
       onComplete: () => {
         showLiquid(false);
@@ -569,7 +571,7 @@ void main(){
     showLiquid(true);
     menu.classList.remove('open');
 
-    const s = SPEED;
+    const s = SPEED * PACE;
     tl = A.createTimeline({
       onComplete: () => {
         showLiquid(false);
