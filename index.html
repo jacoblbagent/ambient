@@ -1,0 +1,546 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Ambient</title>
+<meta name="description" content="A quiet fullscreen visual for a second monitor.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 4c5 7 8 10.5 8 15a8 8 0 0 1-16 0c0-4.5 3-8 8-15z' fill='%2389c4dd'/%3E%3C/svg%3E">
+<style>
+  :root{
+    --ink: rgba(230,240,248,.72);
+    --ink-strong: rgba(238,246,252,.94);
+    --line: rgba(255,255,255,.08);
+    --card: rgba(8,12,17,.62);
+    --hover: rgba(255,255,255,.06);
+  }
+  *{ box-sizing:border-box; margin:0; padding:0; }
+  html, body{ height:100%; background:#04070b; overflow:hidden; }
+  body{
+    font: 12.5px/1.3 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    color: var(--ink);
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  #c{ position:fixed; inset:0; width:100%; height:100%; display:block; }
+
+  /* top-left peek button: almost invisible until you reach for it */
+  #peek{
+    position:fixed; top:14px; left:14px; z-index:10;
+    width:30px; height:30px; border-radius:50%;
+    display:grid; place-items:center;
+    background:transparent; border:1px solid rgba(255,255,255,.13);
+    color:rgba(235,244,250,.9); cursor:pointer;
+    opacity:.26; transition:opacity .45s ease, background .25s ease, border-color .25s ease;
+    -webkit-tap-highlight-color:transparent;
+  }
+  #peek:hover, #peek:focus-visible{ opacity:.82; background:rgba(255,255,255,.05); border-color:rgba(255,255,255,.22); outline:none; }
+  #peek[aria-expanded="true"]{ opacity:.85; background:rgba(255,255,255,.06); }
+  #peek svg{ width:11px; height:11px; display:block; }
+
+  body.idle{ cursor:none; }
+  body.idle #peek{ opacity:0; pointer-events:none; }
+
+  #menu{
+    position:fixed; top:14px; left:52px; z-index:11;
+    width:186px; padding:6px;
+    background:var(--card);
+    -webkit-backdrop-filter:blur(16px) saturate(1.15);
+    backdrop-filter:blur(16px) saturate(1.15);
+    border:1px solid var(--line); border-radius:10px;
+    box-shadow:0 14px 44px rgba(0,0,0,.5), 0 1px 0 rgba(255,255,255,.04) inset;
+    transform-origin:top left;
+    opacity:0; transform:scale(.96) translateY(-3px); pointer-events:none;
+    transition:opacity .16s ease, transform .16s ease;
+  }
+  #menu.open{ opacity:1; transform:none; pointer-events:auto; }
+  #menu .cap{
+    padding:6px 10px 4px; font-size:10px; letter-spacing:.11em; text-transform:uppercase;
+    color:rgba(230,240,248,.34);
+  }
+  #menu button{
+    width:100%; display:flex; align-items:center; justify-content:space-between; gap:10px;
+    padding:7px 10px; border:0; border-radius:6px; background:transparent;
+    font:inherit; color:var(--ink); text-align:left; cursor:pointer;
+    transition:background .15s ease, color .15s ease;
+  }
+  #menu button:hover, #menu button:focus-visible{ background:var(--hover); color:var(--ink-strong); outline:none; }
+  #menu button .mark{ width:5px; height:5px; border-radius:50%; background:rgba(137,196,221,0); transition:background .15s ease, box-shadow .15s ease; }
+  #menu button[aria-checked="true"]{ color:var(--ink-strong); }
+  #menu button[aria-checked="true"] .mark{ background:#89c4dd; box-shadow:0 0 8px rgba(137,196,221,.55); }
+  #menu .sep{ height:1px; margin:5px 6px; background:var(--line); }
+  #menu kbd{
+    font: 10px/1 ui-monospace, SFMono-Regular, Menlo, monospace; color:rgba(230,240,248,.35);
+    border:1px solid rgba(255,255,255,.1); border-radius:4px; padding:3px 5px;
+  }
+</style>
+</head>
+<body>
+<canvas id="c" aria-hidden="true"></canvas>
+
+<button id="peek" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="menu" aria-label="Ambient options" title="Options">
+  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true">
+    <path d="M8 1.6c2.9 4 4.4 5.9 4.4 8.2a4.4 4.4 0 0 1-8.8 0c0-2.3 1.5-4.2 4.4-8.2z"/>
+  </svg>
+</button>
+
+<div id="menu" role="menu" aria-label="Animation" aria-hidden="true">
+  <div class="cap">Animation</div>
+  <div id="modes"></div>
+  <div class="sep" role="separator"></div>
+  <button id="fs" type="button" role="menuitem">
+    <span>Fullscreen</span><kbd>F</kbd>
+  </button>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  const MODES = ['Droplet', 'Ripples', 'Aurora', 'Motes', 'Caustics'];
+  const STORE = 'ambient.mode';
+
+  /* ------------------------------------------------------------------ shader */
+
+  const VERT = `
+attribute vec2 a;
+void main(){ gl_Position = vec4(a, 0.0, 1.0); }
+`;
+
+  const FRAG = `
+precision highp float;
+uniform vec2 uRes;
+uniform float uTime;
+uniform float uMode;
+
+float hash21(vec2 p){
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+float ease(float x){ return x * x * (3.0 - 2.0 * x); }
+
+/* ---------- 0: droplet pulled away from the surface (raymarched) ---------- */
+
+float gCy, gBy, gK;
+vec3  gDr;
+
+float sdEllipsoid(vec3 p, vec3 r){
+  float k0 = length(p / r);
+  float k1 = length(p / (r * r));
+  return k0 * (k0 - 1.0) / max(k1, 1e-4);
+}
+float smin(float a, float b, float k){
+  float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0);
+  return mix(b, a, h) - k * h * (1.0 - h);
+}
+float dropletMap(vec3 p){
+  float d = sdEllipsoid(p - vec3(0.0, 0.14, 0.0), vec3(1.02, gBy, 1.02));
+  if (gDr.x > 0.0001){
+    float dd = sdEllipsoid(p - vec3(0.0, gCy, 0.0), gDr);
+    d = smin(d, dd, gK);
+  }
+  return d;
+}
+vec3 envmap(vec3 d){
+  vec3 c = mix(vec3(0.012, 0.018, 0.028), vec3(0.07, 0.11, 0.155), smoothstep(-0.35, 0.85, d.y));
+  float w = smoothstep(0.60, 0.98, dot(d, normalize(vec3(-0.45, 0.55, 0.62))));
+  c += vec3(0.62, 0.80, 0.95) * w * 1.15;
+  float w2 = smoothstep(0.80, 0.995, dot(d, normalize(vec3(0.70, 0.15, 0.55))));
+  c += vec3(0.25, 0.42, 0.55) * w2 * 0.7;
+  return c;
+}
+vec3 modeDroplet(vec2 q){
+  float T = mod(uTime, 13.5);
+  float cy = 0.60, r = 0.38, ry = 0.38;
+  gK = 0.42;
+
+  if (T < 4.8){                       // lift: the neck stretches and thins
+    float u = T / 4.8;
+    float e = ease(u);
+    cy = mix(0.60, 1.62, e);
+    ry = 0.38 * (1.0 + 0.35 * e);
+    r  = 0.38 / sqrt(1.0 + 0.35 * e); // volume preserved while stretching
+  } else if (T < 5.6){                // detached: drifts up
+    float u = (T - 4.8) / 0.8; u = 1.0 - (1.0 - u) * (1.0 - u);
+    cy = mix(1.62, 1.95, u);
+    r  = mix(0.38, 0.18, u);
+    ry = r * 1.45;
+  } else if (T < 6.2){                // fades out
+    float u = (T - 5.6) / 0.6;
+    cy = 1.95 + 0.12 * u;
+    r  = mix(0.18, 0.0, u);
+    ry = r * 1.4;
+  } else if (T < 7.4){                // surface settles
+    r = 0.0; ry = 0.0;
+  } else if (T < 8.8){                // a new drop condenses above
+    float u = ease((T - 7.4) / 1.4);
+    cy = 1.42 - 0.06 * (1.0 - u);
+    r  = mix(0.0, 0.34, u);
+    ry = r * 1.15;
+  } else if (T < 11.6){               // falls back
+    float u = (T - 8.8) / 2.8;
+    cy = mix(1.42, 0.86, u * u);
+    r  = 0.34;
+    ry = 0.34 * (1.0 + 0.3 * u * u);
+  } else {                            // rejoins the surface
+    float u = ease(min((T - 11.6) / 1.9, 1.0));
+    cy = mix(0.86, 0.60, u);
+    r  = 0.38; ry = 0.38;
+    gK = mix(0.42, 0.62, u);
+  }
+  gCy = cy;
+  gDr = vec3(r, ry, r);
+
+  gBy = 0.33;
+  float tw = T - 3.4;                 // damped wobble after pinch-off
+  if (tw > 0.0) gBy += 0.075 * exp(-0.75 * tw) * sin(2.1 * tw);
+
+  vec3 ro = vec3(0.0, 1.05, 3.3);
+  vec3 rd = normalize(vec3(q.x * 0.42, q.y * 0.42 - 0.05, -1.0));
+
+  // background: deep gradient, faint halo behind the drop, soft floor glow
+  vec3 bg = mix(vec3(0.006, 0.010, 0.017), vec3(0.018, 0.028, 0.042), smoothstep(-0.85, 0.9, q.y));
+  vec2 gp = q - vec2(0.0, 0.04 + (cy - 0.9) * 0.38);
+  float presence = clamp(r / 0.38, 0.0, 1.0);
+  bg += vec3(0.034, 0.082, 0.115) * exp(-dot(gp, gp) * 2.0) * (0.45 + 0.55 * presence);
+  vec2 fp = (q - vec2(0.0, -0.42)) * vec2(1.0, 2.6);
+  bg += vec3(0.018, 0.040, 0.055) * exp(-dot(fp, fp) * 1.6);
+
+  float t = 0.0;
+  bool hit = false;
+  for (int i = 0; i < 56; i++){
+    vec3 p = ro + rd * t;
+    float d = dropletMap(p);
+    if (d < 0.0015 * t){ hit = true; break; }
+    t += d * 0.85;
+    if (t > 9.0) break;
+  }
+  if (!hit) return bg;
+
+  vec3 p = ro + rd * t;
+  vec2 e = vec2(0.0016, -0.0016);
+  vec3 n = normalize(
+    e.xyy * dropletMap(p + e.xyy) +
+    e.yyx * dropletMap(p + e.yyx) +
+    e.yxy * dropletMap(p + e.yxy) +
+    e.xxx * dropletMap(p + e.xxx));
+
+  vec3 v = -rd;
+  vec3 L = normalize(vec3(-0.42, 0.75, 0.52));
+  vec3 H = normalize(L + v);
+  float ndv = max(dot(n, v), 0.0);
+  float fres = pow(1.0 - ndv, 4.0);
+  float ndl = dot(n, L);
+  float wrap = clamp(ndl * 0.5 + 0.5, 0.0, 1.0);
+  float sp1 = pow(max(dot(n, H), 0.0), 110.0);
+  float sp2 = pow(max(dot(n, H), 0.0), 14.0);
+
+  vec3 body = vec3(0.028, 0.062, 0.092) * (0.45 + 0.85 * wrap);
+  body += vec3(0.045, 0.115, 0.16) * pow(clamp(dot(n, -L) * 0.5 + 0.5, 0.0, 1.0), 3.0);
+  vec3 col = body;
+  col += envmap(reflect(rd, n)) * (0.10 + 0.95 * fres);
+  col += vec3(0.78, 0.90, 1.0) * sp1 * 1.7;
+  col += vec3(0.35, 0.50, 0.62) * sp2 * 0.10;
+
+  // soft distance haze toward the edges of the base
+  col = mix(col, bg, smoothstep(3.4, 6.5, t) * 0.6);
+  return col;
+}
+
+/* ---------- 1: ripples ---------- */
+
+float ripHeight(vec2 p, float t){
+  float d0 = length(p - vec2(-0.15, 0.0));
+  float h = sin(d0 * 9.0 - t * 1.10) * exp(-d0 * 0.55) * 0.90;
+  float d1 = length(p - vec2(0.78, 0.58));
+  h += sin(d1 * 9.0 - t * 0.90 + 2.0) * exp(-d1 * 1.10) * 0.25;
+  return h;
+}
+vec3 modeRipples(vec2 q){
+  float e = 0.008;
+  float h0 = ripHeight(q, uTime);
+  float hx = ripHeight(q + vec2(e, 0.0), uTime);
+  float hy = ripHeight(q + vec2(0.0, e), uTime);
+  vec2 s = vec2(hx - h0, hy - h0) / e;
+  float u = clamp(h0 * 0.5 + 0.5, 0.0, 1.0);
+  float lit = clamp(0.5 + dot(s, vec2(0.34, 0.26)), 0.0, 1.0);
+  float rings = smoothstep(0.70, 0.93, u) * (0.20 + 0.80 * lit);
+  float body = u * u * 0.35;
+  vec3 col = mix(vec3(0.008, 0.014, 0.022), vec3(0.018, 0.030, 0.044), smoothstep(-0.8, 0.8, q.y));
+  col += vec3(0.36, 0.56, 0.72) * rings * 0.52;
+  col += vec3(0.04, 0.07, 0.10) * body;
+  return col;
+}
+
+/* ---------- 2: aurora ---------- */
+
+vec3 modeAurora(vec2 q){
+  vec3 col = mix(vec3(0.004, 0.007, 0.014), vec3(0.012, 0.020, 0.034), smoothstep(-0.9, 0.9, q.y));
+  float acc = 0.0;
+  for (int i = 0; i < 4; i++){
+    float fi = float(i);
+    float x = q.x + fi * 0.21;
+    float curve = 0.16 - fi * 0.10
+                + 0.20 * sin(x * 0.75 + uTime * 0.07 + fi * 1.9)
+                + 0.05 * sin(x * 1.9 - uTime * 0.05 + fi * 0.8);
+    float d = q.y - curve;
+    float dd = d < 0.0 ? d * 0.55 : d * 1.35;     // rays hang below the band
+    float curtain = exp(-dd * dd * 30.0);
+    float streaks = 0.22 + 0.78 * sqrt(abs(sin(x * 5.0 + 1.4 * sin(x * 1.7 + uTime * 0.07 + fi) + fi * 2.7)));
+    acc += curtain * streaks * (0.55 - fi * 0.06);
+  }
+  vec3 tint = mix(vec3(0.07, 0.36, 0.31), vec3(0.15, 0.20, 0.46), smoothstep(0.15, 0.75, q.y));
+  col += tint * acc * 0.58;
+  return col;
+}
+
+/* ---------- 3: motes ---------- */
+
+vec3 modeMotes(vec2 q){
+  vec3 col = mix(vec3(0.005, 0.008, 0.015), vec3(0.013, 0.022, 0.036), smoothstep(-0.9, 0.9, q.y));
+  for (int i = 0; i < 4; i++){
+    float fi = float(i);
+    float sc = 2.6 + fi * 1.9;
+    vec2 g = q * sc;
+    g.y -= uTime * (0.05 + fi * 0.022) * sc;
+    g.x += 0.6 * sin(g.y * 0.28 + fi * 2.1);
+    vec2 id = floor(g);
+    vec2 f = fract(g) - 0.5;
+    float r1 = hash21(id + fi * 23.1);
+    float r2 = hash21(id + 9.3 + fi * 7.7);
+    vec2 off = vec2(r1 - 0.5, r2 - 0.5) * 0.55;
+    float d = length(f - off);
+    float rad = (0.012 + 0.022 * r1) / (1.0 + fi * 0.28);
+    float m = smoothstep(rad * sc, 0.0, d);
+    float tw = 0.55 + 0.45 * sin(uTime * (0.35 + r2 * 0.5) + r1 * 40.0);
+    float on = step(0.42, hash21(id + 17.0 + fi * 3.3));
+    col += vec3(0.50, 0.66, 0.82) * m * m * tw * on * (0.62 / (1.0 + fi * 0.55));
+  }
+  return col;
+}
+
+/* ---------- 4: caustics ---------- */
+
+vec3 modeCaustics(vec2 q){
+  vec2 p = q * 1.45;
+  float t = uTime * 0.15;
+  float c = 0.0;
+  for (int i = 0; i < 3; i++){
+    float fi = float(i);
+    p += 0.45 * vec2(
+      sin(p.y * 1.1 + t * (0.9 + fi * 0.28) + fi * 2.0),
+      cos(p.x * 1.0 - t * (0.8 + fi * 0.22) + fi * 1.4));
+    float v = abs(sin(p.x * 0.95 + sin(p.y * 1.25 + fi)) + sin(p.y * 0.85 + sin(p.x * 0.8)));
+    c += pow(1.0 - clamp(v * 0.5, 0.0, 1.0), 7.0) * (0.6 - fi * 0.12);
+  }
+  vec3 col = mix(vec3(0.004, 0.009, 0.015), vec3(0.012, 0.028, 0.04), smoothstep(-0.85, 0.85, q.y));
+  col += vec3(0.32, 0.56, 0.70) * c * 0.30;
+  return col;
+}
+
+void main(){
+  vec2 q = (gl_FragCoord.xy * 2.0 - uRes.xy) / min(uRes.x, uRes.y);
+  vec3 col;
+  if (uMode < 0.5)      col = modeDroplet(q);
+  else if (uMode < 1.5) col = modeRipples(q);
+  else if (uMode < 2.5) col = modeAurora(q);
+  else if (uMode < 3.5) col = modeMotes(q);
+  else                  col = modeCaustics(q);
+
+  vec2 vq = q * vec2(0.62, 0.85);
+  col *= 1.0 - 0.42 * smoothstep(0.35, 1.7, length(vq));
+  col += (hash21(gl_FragCoord.xy + fract(uTime) * vec2(37.0, 17.0)) - 0.5) * 0.020;
+  col = max(col, 0.0);
+  col = col / (1.0 + col * 0.35);
+  gl_FragColor = vec4(col, 1.0);
+}
+`;
+
+  /* ------------------------------------------------------------------ render */
+
+  const canvas = document.getElementById('c');
+  const gl = canvas.getContext('webgl', {
+    alpha: false, antialias: false, depth: false, stencil: false,
+    powerPreference: 'low-power'
+  });
+
+  let mode = Math.max(0, MODES.indexOf(localStorage.getItem(STORE) || 'Droplet'));
+  let quality = 0.66;
+  let elapsed = 0;
+  let rafId = 0;
+  let draw = () => {};
+  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+
+  if (gl) {
+    const compile = (type, src) => {
+      const s = gl.createShader(type);
+      gl.shaderSource(s, src);
+      gl.compileShader(s);
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+        console.error('shader:', gl.getShaderInfoLog(s));
+        return null;
+      }
+      return s;
+    };
+    const vs = compile(gl.VERTEX_SHADER, VERT);
+    const fs = compile(gl.FRAGMENT_SHADER, FRAG);
+    if (vs && fs) {
+      const prog = gl.createProgram();
+      gl.attachShader(prog, vs);
+      gl.attachShader(prog, fs);
+      gl.linkProgram(prog);
+      if (gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+        gl.useProgram(prog);
+        const buf = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+        const loc = gl.getAttribLocation(prog, 'a');
+        gl.enableVertexAttribArray(loc);
+        gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+        const uRes = gl.getUniformLocation(prog, 'uRes');
+        const uTime = gl.getUniformLocation(prog, 'uTime');
+        const uMode = gl.getUniformLocation(prog, 'uMode');
+
+        const fit = () => {
+          const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+          const w = Math.max(1, Math.round(innerWidth * dpr * quality));
+          const h = Math.max(1, Math.round(innerHeight * dpr * quality));
+          if (canvas.width !== w || canvas.height !== h) {
+            canvas.width = w;
+            canvas.height = h;
+            gl.viewport(0, 0, w, h);
+          }
+        };
+        draw = (t) => {
+          fit();
+          gl.uniform2f(uRes, canvas.width, canvas.height);
+          gl.uniform1f(uTime, t);
+          gl.uniform1f(uMode, mode);
+          gl.drawArrays(gl.TRIANGLES, 0, 3);
+        };
+      } else {
+        console.error('link:', gl.getProgramInfoLog(prog));
+      }
+    }
+  }
+
+  // adaptive resolution: step down if frames run long, back up when there is headroom
+  let last = performance.now(), acc = 0, frames = 0, lastAdjust = 0;
+
+  function frame(now) {
+    const dt = Math.min(now - last, 100);
+    last = now;
+    elapsed += dt / 1000;
+    draw(elapsed);
+
+    acc += dt;
+    frames++;
+    if (frames >= 45) {
+      const avg = acc / frames;
+      acc = 0; frames = 0;
+      if (now - lastAdjust > 1200) {
+        if (avg > 19.5 && quality > 0.35) {
+          quality = Math.max(0.35, quality * 0.85);
+          lastAdjust = now;
+        } else if (avg < 12.5 && quality < 1) {
+          quality = Math.min(1, quality * 1.07);
+          lastAdjust = now;
+        }
+      }
+    }
+    rafId = requestAnimationFrame(frame);
+  }
+
+  function start() {
+    cancelAnimationFrame(rafId);
+    if (reduceMotion.matches) {
+      elapsed = 2.2;            // a composed frame, held still
+      draw(elapsed);
+      return;
+    }
+    last = performance.now();
+    acc = 0; frames = 0;
+    rafId = requestAnimationFrame(frame);
+  }
+  start();
+  reduceMotion.addEventListener && reduceMotion.addEventListener('change', () => {
+    if (reduceMotion.matches) { cancelAnimationFrame(rafId); start(); }
+    else if (!rafId) start();
+  });
+  addEventListener('resize', () => { if (reduceMotion.matches) draw(elapsed); });
+
+  /* ------------------------------------------------------------------ menu */
+
+  const peek = document.getElementById('peek');
+  const menu = document.getElementById('menu');
+  const list = document.getElementById('modes');
+  const fsBtn = document.getElementById('fs');
+  let open = false;
+
+  MODES.forEach((name, i) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.setAttribute('role', 'menuitemradio');
+    b.setAttribute('aria-checked', String(i === mode));
+    b.innerHTML = '<span>' + name + '</span><span class="mark"></span>';
+    b.addEventListener('click', () => {
+      mode = i;
+      elapsed = mode === 0 ? 2.2 : elapsed;   // start the droplet mid-lift
+      localStorage.setItem(STORE, name);
+      [...list.children].forEach((el, j) => el.setAttribute('aria-checked', String(j === i)));
+      if (reduceMotion.matches) draw(elapsed);
+      close();
+    });
+    list.appendChild(b);
+  });
+
+  function setOpen(v) {
+    open = v;
+    menu.classList.toggle('open', v);
+    menu.setAttribute('aria-hidden', String(!v));
+    peek.setAttribute('aria-expanded', String(v));
+    if (v) document.body.classList.remove('idle');
+  }
+  function close() { setOpen(false); }
+
+  peek.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setOpen(!open);
+    if (open) list.querySelector('button').focus({ preventScroll: true });
+  });
+  document.addEventListener('pointerdown', (e) => {
+    if (open && !menu.contains(e.target) && e.target !== peek) close();
+  });
+  addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && open) { close(); peek.blur(); return; }
+    if ((e.key === 'f' || e.key === 'F') && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      toggleFullscreen();
+    }
+  });
+
+  function toggleFullscreen() {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
+  }
+  fsBtn.addEventListener('click', () => { toggleFullscreen(); close(); });
+
+  // fade the chrome away when the pointer rests, bring it back on any motion
+  let idleTimer = 0;
+  function wake() {
+    document.body.classList.remove('idle');
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => { if (!open) document.body.classList.add('idle'); }, 3500);
+  }
+  addEventListener('pointermove', wake, { passive: true });
+  addEventListener('pointerdown', wake, { passive: true });
+  wake();
+
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) last = performance.now();
+  });
+})();
+</script>
+</body>
+</html>
