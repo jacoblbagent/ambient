@@ -2,19 +2,17 @@
 
 A fullscreen visual for a second monitor: a quiet, slow animation on a dark screen, with one barely visible control in the top-left corner.
 
-**Live:** no live link yet
+**Live:** https://jacoblbagent.github.io/ambient/
 **Local:** http://localhost:5282/
 
 ## Use
 
 Open the page on the monitor, press `F` (or pick Fullscreen from the menu) to fill the screen. The chrome hides itself after a few seconds of no mouse movement; move the pointer to bring it back.
 
-The small droplet button in the top-left corner opens a popover that switches the animation:
+The small button in the top-left corner opens a popover that switches the animation:
 
-- **Droplet** — a water droplet pulling away from a surface, thinning to a neck, pinching off, and returning (default)
-- **Ripples** — slow concentric rings on dark water
+- **Ripples** — slow concentric rings on dark water (default)
 - **Aurora** — soft vertical rays hanging from a drifting band
-- **Motes** — slow upward-drifting dust specks
 - **Caustics** — thin wavering light filaments
 
 The choice is stored in `localStorage`. `prefers-reduced-motion` holds a single still frame instead of animating, and opens/closes the menu without motion.

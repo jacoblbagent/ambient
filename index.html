@@ -122,7 +122,7 @@
 (() => {
   'use strict';
 
-  const MODES = ['Droplet', 'Ripples', 'Aurora', 'Motes', 'Caustics'];
+  const MODES = ['Ripples', 'Aurora', 'Caustics'];
   const STORE = 'ambient.mode';
 
   /* ------------------------------------------------------------------ shader */
@@ -145,135 +145,7 @@ float hash21(vec2 p){
 }
 float ease(float x){ return x * x * (3.0 - 2.0 * x); }
 
-/* ---------- 0: droplet pulled away from the surface (raymarched) ---------- */
-
-float gCy, gBy, gK;
-vec3  gDr;
-
-float sdEllipsoid(vec3 p, vec3 r){
-  float k0 = length(p / r);
-  float k1 = length(p / (r * r));
-  return k0 * (k0 - 1.0) / max(k1, 1e-4);
-}
-float smin(float a, float b, float k){
-  float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0);
-  return mix(b, a, h) - k * h * (1.0 - h);
-}
-float dropletMap(vec3 p){
-  float d = sdEllipsoid(p - vec3(0.0, 0.14, 0.0), vec3(1.02, gBy, 1.02));
-  if (gDr.x > 0.0001){
-    float dd = sdEllipsoid(p - vec3(0.0, gCy, 0.0), gDr);
-    d = smin(d, dd, gK);
-  }
-  return d;
-}
-vec3 envmap(vec3 d){
-  vec3 c = mix(vec3(0.012, 0.018, 0.028), vec3(0.07, 0.11, 0.155), smoothstep(-0.35, 0.85, d.y));
-  float w = smoothstep(0.60, 0.98, dot(d, normalize(vec3(-0.45, 0.55, 0.62))));
-  c += vec3(0.62, 0.80, 0.95) * w * 1.15;
-  float w2 = smoothstep(0.80, 0.995, dot(d, normalize(vec3(0.70, 0.15, 0.55))));
-  c += vec3(0.25, 0.42, 0.55) * w2 * 0.7;
-  return c;
-}
-vec3 modeDroplet(vec2 q){
-  float T = mod(uTime, 13.5);
-  float cy = 0.60, r = 0.38, ry = 0.38;
-  gK = 0.42;
-
-  if (T < 4.8){                       // lift: the neck stretches and thins
-    float u = T / 4.8;
-    float e = ease(u);
-    cy = mix(0.60, 1.62, e);
-    ry = 0.38 * (1.0 + 0.35 * e);
-    r  = 0.38 / sqrt(1.0 + 0.35 * e); // volume preserved while stretching
-  } else if (T < 5.6){                // detached: drifts up
-    float u = (T - 4.8) / 0.8; u = 1.0 - (1.0 - u) * (1.0 - u);
-    cy = mix(1.62, 1.95, u);
-    r  = mix(0.38, 0.18, u);
-    ry = r * 1.45;
-  } else if (T < 6.2){                // fades out
-    float u = (T - 5.6) / 0.6;
-    cy = 1.95 + 0.12 * u;
-    r  = mix(0.18, 0.0, u);
-    ry = r * 1.4;
-  } else if (T < 7.4){                // surface settles
-    r = 0.0; ry = 0.0;
-  } else if (T < 8.8){                // a new drop condenses above
-    float u = ease((T - 7.4) / 1.4);
-    cy = 1.42 - 0.06 * (1.0 - u);
-    r  = mix(0.0, 0.34, u);
-    ry = r * 1.15;
-  } else if (T < 11.6){               // falls back
-    float u = (T - 8.8) / 2.8;
-    cy = mix(1.42, 0.86, u * u);
-    r  = 0.34;
-    ry = 0.34 * (1.0 + 0.3 * u * u);
-  } else {                            // rejoins the surface
-    float u = ease(min((T - 11.6) / 1.9, 1.0));
-    cy = mix(0.86, 0.60, u);
-    r  = 0.38; ry = 0.38;
-    gK = mix(0.42, 0.62, u);
-  }
-  gCy = cy;
-  gDr = vec3(r, ry, r);
-
-  gBy = 0.33;
-  float tw = T - 3.4;                 // damped wobble after pinch-off
-  if (tw > 0.0) gBy += 0.075 * exp(-0.75 * tw) * sin(2.1 * tw);
-
-  vec3 ro = vec3(0.0, 1.05, 3.3);
-  vec3 rd = normalize(vec3(q.x * 0.42, q.y * 0.42 - 0.05, -1.0));
-
-  // background: deep gradient, faint halo behind the drop, soft floor glow
-  vec3 bg = mix(vec3(0.006, 0.010, 0.017), vec3(0.018, 0.028, 0.042), smoothstep(-0.85, 0.9, q.y));
-  vec2 gp = q - vec2(0.0, 0.04 + (cy - 0.9) * 0.38);
-  float presence = clamp(r / 0.38, 0.0, 1.0);
-  bg += vec3(0.034, 0.082, 0.115) * exp(-dot(gp, gp) * 2.0) * (0.45 + 0.55 * presence);
-  vec2 fp = (q - vec2(0.0, -0.42)) * vec2(1.0, 2.6);
-  bg += vec3(0.018, 0.040, 0.055) * exp(-dot(fp, fp) * 1.6);
-
-  float t = 0.0;
-  bool hit = false;
-  for (int i = 0; i < 56; i++){
-    vec3 p = ro + rd * t;
-    float d = dropletMap(p);
-    if (d < 0.0015 * t){ hit = true; break; }
-    t += d * 0.85;
-    if (t > 9.0) break;
-  }
-  if (!hit) return bg;
-
-  vec3 p = ro + rd * t;
-  vec2 e = vec2(0.0016, -0.0016);
-  vec3 n = normalize(
-    e.xyy * dropletMap(p + e.xyy) +
-    e.yyx * dropletMap(p + e.yyx) +
-    e.yxy * dropletMap(p + e.yxy) +
-    e.xxx * dropletMap(p + e.xxx));
-
-  vec3 v = -rd;
-  vec3 L = normalize(vec3(-0.42, 0.75, 0.52));
-  vec3 H = normalize(L + v);
-  float ndv = max(dot(n, v), 0.0);
-  float fres = pow(1.0 - ndv, 4.0);
-  float ndl = dot(n, L);
-  float wrap = clamp(ndl * 0.5 + 0.5, 0.0, 1.0);
-  float sp1 = pow(max(dot(n, H), 0.0), 110.0);
-  float sp2 = pow(max(dot(n, H), 0.0), 14.0);
-
-  vec3 body = vec3(0.028, 0.062, 0.092) * (0.45 + 0.85 * wrap);
-  body += vec3(0.045, 0.115, 0.16) * pow(clamp(dot(n, -L) * 0.5 + 0.5, 0.0, 1.0), 3.0);
-  vec3 col = body;
-  col += envmap(reflect(rd, n)) * (0.10 + 0.95 * fres);
-  col += vec3(0.78, 0.90, 1.0) * sp1 * 1.7;
-  col += vec3(0.35, 0.50, 0.62) * sp2 * 0.10;
-
-  // soft distance haze toward the edges of the base
-  col = mix(col, bg, smoothstep(3.4, 6.5, t) * 0.6);
-  return col;
-}
-
-/* ---------- 1: ripples ---------- */
+/* ---------- 0: ripples ---------- */
 
 float ripHeight(vec2 p, float t){
   float d0 = length(p - vec2(-0.15, 0.0));
@@ -298,7 +170,7 @@ vec3 modeRipples(vec2 q){
   return col;
 }
 
-/* ---------- 2: aurora ---------- */
+/* ---------- 1: aurora ---------- */
 
 vec3 modeAurora(vec2 q){
   vec3 col = mix(vec3(0.004, 0.007, 0.014), vec3(0.012, 0.020, 0.034), smoothstep(-0.9, 0.9, q.y));
@@ -320,32 +192,7 @@ vec3 modeAurora(vec2 q){
   return col;
 }
 
-/* ---------- 3: motes ---------- */
-
-vec3 modeMotes(vec2 q){
-  vec3 col = mix(vec3(0.005, 0.008, 0.015), vec3(0.013, 0.022, 0.036), smoothstep(-0.9, 0.9, q.y));
-  for (int i = 0; i < 4; i++){
-    float fi = float(i);
-    float sc = 2.6 + fi * 1.9;
-    vec2 g = q * sc;
-    g.y -= uTime * (0.05 + fi * 0.022) * sc;
-    g.x += 0.6 * sin(g.y * 0.28 + fi * 2.1);
-    vec2 id = floor(g);
-    vec2 f = fract(g) - 0.5;
-    float r1 = hash21(id + fi * 23.1);
-    float r2 = hash21(id + 9.3 + fi * 7.7);
-    vec2 off = vec2(r1 - 0.5, r2 - 0.5) * 0.55;
-    float d = length(f - off);
-    float rad = (0.012 + 0.022 * r1) / (1.0 + fi * 0.28);
-    float m = smoothstep(rad * sc, 0.0, d);
-    float tw = 0.55 + 0.45 * sin(uTime * (0.35 + r2 * 0.5) + r1 * 40.0);
-    float on = step(0.42, hash21(id + 17.0 + fi * 3.3));
-    col += vec3(0.50, 0.66, 0.82) * m * m * tw * on * (0.62 / (1.0 + fi * 0.55));
-  }
-  return col;
-}
-
-/* ---------- 4: caustics ---------- */
+/* ---------- 2: caustics ---------- */
 
 vec3 modeCaustics(vec2 q){
   vec2 p = q * 1.45;
@@ -367,10 +214,8 @@ vec3 modeCaustics(vec2 q){
 void main(){
   vec2 q = (gl_FragCoord.xy * 2.0 - uRes.xy) / min(uRes.x, uRes.y);
   vec3 col;
-  if (uMode < 0.5)      col = modeDroplet(q);
-  else if (uMode < 1.5) col = modeRipples(q);
-  else if (uMode < 2.5) col = modeAurora(q);
-  else if (uMode < 3.5) col = modeMotes(q);
+  if (uMode < 0.5)      col = modeRipples(q);
+  else if (uMode < 1.5) col = modeAurora(q);
   else                  col = modeCaustics(q);
 
   vec2 vq = q * vec2(0.62, 0.85);
@@ -390,7 +235,10 @@ void main(){
     powerPreference: 'low-power'
   });
 
-  let mode = Math.max(0, MODES.indexOf(localStorage.getItem(STORE) || 'Droplet'));
+  const stored = localStorage.getItem(STORE);
+  let mode = MODES.indexOf(stored || 'Ripples');
+  if (mode < 0) mode = 0;
+  if (stored !== MODES[mode]) localStorage.setItem(STORE, MODES[mode]);
   let quality = 0.66;
   let elapsed = 0;
   let rafId = 0;
@@ -480,7 +328,7 @@ void main(){
   function start() {
     cancelAnimationFrame(rafId);
     if (reduceMotion.matches) {
-      elapsed = 2.2;            // a composed frame, held still
+      elapsed = 0;              // a composed frame, held still
       draw(elapsed);
       return;
     }
@@ -656,7 +504,6 @@ void main(){
     b.innerHTML = '<span>' + name + '</span><span class="mark"></span>';
     b.addEventListener('click', () => {
       mode = i;
-      elapsed = mode === 0 ? 2.2 : elapsed;   // start the droplet mid-lift
       localStorage.setItem(STORE, name);
       [...list.children].forEach((el, j) => el.setAttribute('aria-checked', String(j === i)));
       if (reduceMotion.matches) draw(elapsed);
