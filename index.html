@@ -45,6 +45,7 @@
   #menu{
     position:fixed; top:14px; left:60px; z-index:11;
     width:186px; padding:6px;
+    max-height:calc(100vh - 28px); overflow-y:auto; overscroll-behavior:contain;
     background:var(--card);
     -webkit-backdrop-filter:blur(16px) saturate(1.15);
     backdrop-filter:blur(16px) saturate(1.15);
@@ -60,7 +61,7 @@
   }
   #menu button{
     width:100%; display:flex; align-items:center; justify-content:space-between; gap:10px;
-    padding:7px 10px; border:0; border-radius:6px; background:transparent;
+    padding:6px 10px; border:0; border-radius:6px; background:transparent;
     font:inherit; color:var(--ink); text-align:left; cursor:pointer;
     transition:background .15s ease, color .15s ease;
   }
@@ -73,7 +74,7 @@
   #menu button .mark{ width:5px; height:5px; border-radius:50%; background:rgba(137,196,221,0); transition:background .15s ease, box-shadow .15s ease; }
   #menu button[aria-checked="true"]{ color:var(--ink-strong); }
   #menu button[aria-checked="true"] .mark{ background:#89c4dd; box-shadow:0 0 8px rgba(137,196,221,.55); }
-  #menu .sep{ height:1px; margin:5px 6px; background:var(--line); }
+  #menu .sep{ height:1px; margin:4px 6px; background:var(--line); }
   #menu kbd{
     font: 10px/1 ui-monospace, SFMono-Regular, Menlo, monospace; color:rgba(230,240,248,.35);
     border:1px solid rgba(255,255,255,.1); border-radius:4px; padding:3px 5px;
@@ -106,9 +107,15 @@
   // s = shader scene index; group = menu section; color = prominent tint for the swatch
   const MODES = [
     { name: 'Ripples',  s: 0, group: 'Animation', color: '#5c8fb8' },
-    { name: 'Mist',     s: 11, group: 'Animation', color: '#c7a370' },
-    { name: 'Bloom',    s: 12, group: 'Animation', color: '#57338f' },
     { name: 'Plankton', s: 13, group: 'Animation', color: '#4dd9b8' },
+    { name: 'Bloom',       s: 12, group: 'Bloom & Mist', color: '#57338f' },
+    { name: 'Bloom Rose',  s: 17, group: 'Bloom & Mist', color: '#b0508a' },
+    { name: 'Bloom Ember', s: 18, group: 'Bloom & Mist', color: '#c8792e' },
+    { name: 'Bloom Jade',  s: 19, group: 'Bloom & Mist', color: '#3f9a6a' },
+    { name: 'Mist',      s: 11, group: 'Bloom & Mist', color: '#c7a370' },
+    { name: 'Mist Dusk', s: 14, group: 'Bloom & Mist', color: '#9b6bb0' },
+    { name: 'Mist Dawn', s: 15, group: 'Bloom & Mist', color: '#d98f6a' },
+    { name: 'Mist Sea',  s: 16, group: 'Bloom & Mist', color: '#6fa8b8' },
     { name: 'Aurora',       s: 1, group: 'Aurora', color: '#2aa08c' },
     { name: 'Aurora Rose',  s: 2, group: 'Aurora', color: '#8f3a73' },
     { name: 'Aurora Ember', s: 3, group: 'Aurora', color: '#b87832' },
@@ -120,7 +127,7 @@
     { name: 'Caustics Dusk',  s: 9, group: 'Caustics', color: '#b666b6' },
     { name: 'Caustics Tide',  s: 10, group: 'Caustics', color: '#66b3e6' }
   ];
-  const GROUPS = ['Animation', 'Aurora', 'Caustics'];
+  const GROUPS = ['Animation', 'Bloom & Mist', 'Aurora', 'Caustics'];
   const STORE = 'ambient.mode';
 
   /* ------------------------------------------------------------------ shader */
@@ -283,45 +290,93 @@ vec3 modeCausticsTide(vec2 q){     // 10: Caustics Tide, coarse slow swell
     vec3(0.30, 0.60, 0.82), vec3(0.004, 0.010, 0.018), vec3(0.008, 0.024, 0.044), 0.26, 5.5);
 }
 
-/* ---------- 11: mist ---------- */
+/* ---------- 11, 14-16: mist moods ---------- */
 
-vec3 modeMist(vec2 q){
-  vec3 col = mix(vec3(0.006, 0.010, 0.014), vec3(0.030, 0.040, 0.042), smoothstep(-0.95, 0.95, q.y));
-  vec2 src = vec2(0.34, 1.18);                 // light source above the frame
+// one mist field, retuned per mood: src = light position, rate = drift speed,
+// density = ray sharpness, fogScale = veil size, seed = layout phase
+vec3 mist(vec2 q, vec2 src, float rate, float density, float fogScale, float seed,
+          vec3 light, vec3 haze, vec3 skyLow, vec3 skyHigh, float gain){
+  float t = uTime * rate + seed;
+  vec3 col = mix(skyLow, skyHigh, smoothstep(-0.95, 0.95, q.y));
   vec2 d = q - src;
   float r = length(d);
   float a = atan(d.x, -d.y);                   // angle around straight down
-  float n1 = vnoise(vec2(a * 4.6 + uTime * 0.025, 3.1));
-  float n2 = vnoise(vec2(a * 10.5 - uTime * 0.035, 8.2));
+  float n1 = vnoise(vec2(a * 4.6 + t, 3.1));
+  float n2 = vnoise(vec2(a * 10.5 - t * 1.4, 8.2));
   float rays = smoothstep(0.30, 0.78, n1 * 0.75 + n2 * 0.25);
-  rays = pow(rays, 1.3);
-  float fog = fbm(q * vec2(0.95, 1.35) + vec2(-uTime * 0.015, uTime * 0.006));
+  rays = pow(rays, 1.3 + density);
+  float fog = fbm(q * vec2(0.95, 1.35) * fogScale + vec2(-t * 0.6, t * 0.25) + seed);
   float veil = smoothstep(0.34, 0.78, fog);
   float fall = exp(-r * 0.80) * smoothstep(0.02, 0.30, r);
-  col += vec3(0.78, 0.64, 0.44) * rays * fall * (0.35 + 0.65 * veil) * 0.95;
-  col += vec3(0.14, 0.19, 0.20) * veil * 0.30;
-  col += vec3(0.62, 0.50, 0.32) * exp(-r * r * 1.5) * 0.26;
+  col += light * rays * fall * (0.35 + 0.65 * veil) * gain;
+  col += haze * veil * gain * 0.32;
+  col += light * exp(-r * r * 1.5) * gain * 0.27;
   return col;
 }
 
-/* ---------- 12: bloom (ink in water) ---------- */
+vec3 modeMist(vec2 q){             // 11: Mist, warm shafts above cool fog
+  return mist(q, vec2(0.34, 1.18), 0.025, 0.00, 1.00, 0.0,
+    vec3(0.78, 0.64, 0.44), vec3(0.14, 0.19, 0.20),
+    vec3(0.006, 0.010, 0.014), vec3(0.030, 0.040, 0.042), 0.95);
+}
+vec3 modeMistDusk(vec2 q){         // 14: Mist Dusk, violet haze from the left
+  return mist(q, vec2(-0.42, 1.20), 0.018, 0.10, 0.80, 5.2,
+    vec3(0.66, 0.44, 0.62), vec3(0.18, 0.14, 0.22),
+    vec3(0.008, 0.006, 0.016), vec3(0.034, 0.024, 0.046), 0.86);
+}
+vec3 modeMistDawn(vec2 q){         // 15: Mist Dawn, low rose-gold sun in frame
+  return mist(q, vec2(0.82, 0.52), 0.035, 0.02, 1.25, 9.4,
+    vec3(0.88, 0.66, 0.48), vec3(0.20, 0.16, 0.14),
+    vec3(0.010, 0.010, 0.014), vec3(0.050, 0.032, 0.028), 0.78);
+}
+vec3 modeMistSea(vec2 q){          // 16: Mist Sea, quick cool sea fog
+  return mist(q, vec2(-0.10, 1.25), 0.040, 0.35, 1.50, 15.8,
+    vec3(0.56, 0.72, 0.78), vec3(0.10, 0.18, 0.20),
+    vec3(0.004, 0.010, 0.014), vec3(0.016, 0.040, 0.050), 0.95);
+}
 
-vec3 modeBloom(vec2 q){
-  float t = uTime * 0.06;
-  vec2 p = q * 1.05;
+/* ---------- 12, 17-19: bloom moods (ink in water) ---------- */
+
+// one ink field, retuned per mood: rate = drift speed, scale = cloud size,
+// warp = curl tightness, seed = layout phase, c1/c2/hi = body, depth and rim tints
+vec3 bloom(vec2 q, float rate, float scale, float warp, float seed,
+           vec3 c1, vec3 c2, vec3 hi, vec3 skyLow, vec3 skyHigh, float gain){
+  float t = uTime * rate + seed;
+  vec2 p = q * scale;
   vec2 w1 = vec2(sin(p.y * 0.9 + t * 1.9), cos(p.x * 0.8 - t * 1.5));
   vec2 w2 = vec2(sin((p.y + w1.x * 0.8) * 1.8 - t * 1.3), cos((p.x + w1.y * 0.8) * 1.6 + t * 1.1));
-  vec2 pp = p + w1 * 0.85 + w2 * 0.30 + vec2(t * 0.5, -t * 0.3);
+  vec2 pp = p + w1 * warp + w2 * (warp * 0.35) + vec2(t * 0.5, -t * 0.3);
   float n = fbm(pp);
   float fine = fbm(pp * 2.1 + vec2(3.7, 1.9) + vec2(-t * 0.4, t * 0.3));
   float env = exp(-dot(q, q) * 0.85);
   float dens = smoothstep(0.34, 0.74, n + 0.16 * env);
   float fil = smoothstep(0.40, 0.78, fine + 0.10 * env);
-  vec3 col = mix(vec3(0.004, 0.007, 0.012), vec3(0.010, 0.016, 0.026), smoothstep(-0.9, 0.9, q.y));
-  col += vec3(0.05, 0.28, 0.34) * dens * (0.30 + 0.55 * fil) * 0.85;
-  col += vec3(0.34, 0.20, 0.56) * dens * dens * fil * 0.95;
-  col += vec3(0.60, 0.76, 0.82) * pow(dens * fil, 2.0) * 0.55;
+  vec3 col = mix(skyLow, skyHigh, smoothstep(-0.9, 0.9, q.y));
+  col += c1 * dens * (0.30 + 0.55 * fil) * gain;
+  col += c2 * dens * dens * fil * gain;
+  col += hi * pow(dens * fil, 2.0) * gain;
   return col;
+}
+
+vec3 modeBloom(vec2 q){            // 12: Bloom, teal ink with violet depth
+  return bloom(q, 0.060, 1.05, 0.85, 0.0,
+    vec3(0.05, 0.28, 0.34), vec3(0.38, 0.22, 0.63), vec3(0.39, 0.49, 0.53),
+    vec3(0.004, 0.007, 0.012), vec3(0.010, 0.016, 0.026), 0.85);
+}
+vec3 modeBloomRose(vec2 q){        // 17: Bloom Rose, magenta ink, slow curl
+  return bloom(q, 0.045, 1.25, 1.00, 4.3,
+    vec3(0.40, 0.12, 0.28), vec3(0.38, 0.10, 0.44), vec3(0.70, 0.52, 0.64),
+    vec3(0.010, 0.005, 0.012), vec3(0.024, 0.012, 0.028), 0.72);
+}
+vec3 modeBloomEmber(vec2 q){       // 18: Bloom Ember, amber ink over rust
+  return bloom(q, 0.080, 0.95, 0.75, 9.1,
+    vec3(0.42, 0.24, 0.08), vec3(0.50, 0.16, 0.10), vec3(0.80, 0.62, 0.38),
+    vec3(0.012, 0.006, 0.004), vec3(0.028, 0.014, 0.010), 0.85);
+}
+vec3 modeBloomJade(vec2 q){        // 19: Bloom Jade, green ink, tight swirl
+  return bloom(q, 0.055, 1.15, 0.95, 14.7,
+    vec3(0.10, 0.36, 0.22), vec3(0.14, 0.44, 0.32), vec3(0.52, 0.78, 0.62),
+    vec3(0.004, 0.010, 0.008), vec3(0.010, 0.026, 0.020), 0.64);
 }
 
 /* ---------- 13: plankton ---------- */
@@ -370,7 +425,13 @@ void main(){
   else if (uMode < 10.5) col = modeCausticsTide(q);
   else if (uMode < 11.5) col = modeMist(q);
   else if (uMode < 12.5) col = modeBloom(q);
-  else                  col = modePlankton(q);
+  else if (uMode < 13.5) col = modePlankton(q);
+  else if (uMode < 14.5) col = modeMistDusk(q);
+  else if (uMode < 15.5) col = modeMistDawn(q);
+  else if (uMode < 16.5) col = modeMistSea(q);
+  else if (uMode < 17.5) col = modeBloomRose(q);
+  else if (uMode < 18.5) col = modeBloomEmber(q);
+  else                   col = modeBloomJade(q);
 
   vec2 vq = q * vec2(0.62, 0.85);
   col *= 1.0 - 0.42 * smoothstep(0.35, 1.7, length(vq));
@@ -551,7 +612,6 @@ void main(){
           el.setAttribute('aria-checked', String(Number(el.dataset.mode) === i));
         });
         if (reduceMotion.matches) draw(elapsed);
-        close();
       });
       list.appendChild(b);
     });
