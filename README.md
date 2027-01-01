@@ -13,10 +13,10 @@ The small button in the top-left corner opens a popover that switches the animat
 
 - **Ripples** — slow concentric rings on dark water (default)
 - **Aurora** section:
-  - **Aurora** — soft vertical rays hanging from a drifting band, steady teal
+  - **Aurora** — vertical rays rising from a bright green hem, fading into violet starry sky, steady drift
   - **Aurora Rose** — slow magenta drift, violet sky
   - **Aurora Ember** — warm amber rays over rust
-  - **Aurora Ice** — thin pale cyan bands, nearly still
+  - **Aurora Ice** — thin pale cyan curtains, nearly still
   - **Aurora Storm** — fast violet curtains over cold blue
 - **Caustics** section:
   - **Caustics** — thin wavering light filaments, cool blue-teal
