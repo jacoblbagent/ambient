@@ -13,7 +13,7 @@ The small button in the top-left corner opens a popover that switches the animat
 
 - **Ripples** — slow concentric rings on dark water (default)
 - **Aurora** section:
-  - **Aurora** — vertical rays rising from a bright green hem, fading into violet starry sky, steady drift
+  - **Aurora** — soft green curtains of light drifting into a violet starry sky
   - **Aurora Rose** — slow magenta drift, violet sky
   - **Aurora Ember** — warm amber rays over rust
   - **Aurora Ice** — thin pale cyan curtains, nearly still

@@ -210,38 +210,63 @@ float stars(vec2 p, float t){
   return present * smoothstep(0.05 + 0.05 * r, 0.0, d) * tw;
 }
 
-// one aurora field, retuned per mood: rate = drift speed, warp = curtain sway,
-// freq = ray density, sharp = how quickly rays fade with height,
-// low/high = lower and upper curtain tints, skyLow/skyHigh = horizon/zenith sky
+// fold noise: crisp across x, very smooth down y, so features stretch into
+// soft drifting curtains rather than beams
+float foldNoise(vec2 p){
+  float s = 0.0;
+  float a = 0.54;
+  for (int i = 0; i < 3; i++){
+    s += a * vnoise(p);
+    p = p * vec2(2.07, 1.31) + vec2(7.3, 3.1);
+    a *= 0.5;
+  }
+  return s;
+}
+// cheap two-octave wobble for slow bends and drifts
+float wobble(vec2 p){
+  return vnoise(p) * 0.62 + vnoise(p * 2.03 + vec2(5.1, 2.7)) * 0.38;
+}
+
+// one aurora field, retuned per mood: rate = drift speed, warp = how far the
+// curtain twists, freq = fold density, sharp = how fast it dissolves upward,
+// lowTint/highTint = hem and upper tint, skyLow/skyHigh = horizon/zenith sky
 vec3 aurora(vec2 q, float rate, float warp, float freq, float sharp,
             vec3 lowTint, vec3 highTint, vec3 skyLow, vec3 skyHigh, float gain){
   float t = uTime * rate;
   vec3 col = mix(skyLow, skyHigh, smoothstep(-0.55, 0.55, q.y));
   col += vec3(0.72, 0.80, 1.0) * stars(q, uTime) * 0.55;
 
+  // slow domain warp: the whole sky of light twists and morphs like smoke
+  vec2 w = vec2(
+    wobble(q * vec2(0.75, 0.55) + vec2(t * 0.045, -t * 0.020) + 3.0) - 0.5,
+    wobble(q * vec2(0.65, 0.60) + vec2(-t * 0.030, t * 0.025) + 17.0) - 0.5);
+  vec2 pw = q + w * warp * 0.9;
+
   vec3 acc = vec3(0.0);
-  for (int i = 0; i < 3; i++){
+  // diffuse cloud: broad soft patches of the upper tint behind the folds
+  float haze = smoothstep(0.30, 0.72, foldNoise(vec2(pw.x * 1.05 + 2.0, pw.y * 1.7 + t * 0.02)));
+  acc += highTint * haze * 0.50 * smoothstep(-0.30, 0.15, q.y) * (1.0 - smoothstep(0.20, 0.62, q.y));
+
+  for (int i = 0; i < 4; i++){
     float fi = float(i);
-    // each curtain fans out from its own point above the frame, so rays cross
-    float cx = -0.55 + fi * 0.55;
-    float sx = (q.x - cx) / (1.10 - q.y + fi * 0.10);
-    // lower hem of this curtain: drifts and bends across the frame
-    float hem = -0.30 + fi * 0.13
-              + warp * (0.10 * sin(q.x * (0.8 + fi * 0.25) + t * (0.08 + fi * 0.03) + fi * 2.1)
-                      + 0.035 * sin(q.x * 2.4 - t * 0.06 + fi * 1.3));
+    // the hem of this sheet wanders and folds across the frame
+    float hem = -0.20 + fi * 0.11
+              + warp * 0.80 * (wobble(vec2(pw.x * (0.72 + fi * 0.15) + fi * 5.1, t * 0.05 + fi * 2.3)) - 0.5);
     float h = q.y - hem;
     float hh = max(h, 0.0);
-    // vertical striations: vertically coherent noise columns, three scales
-    float r1 = vnoise(vec2(sx * freq + fi * 3.7, fi * 5.0 + t * 0.10));
-    float r2 = vnoise(vec2(sx * freq * 2.7 + 3.1, fi * 9.0 - t * 0.16));
-    float r3 = vnoise(vec2(sx * freq * 6.3 + 7.7, fi * 2.0 + t * 0.24));
-    float rays = r1 * 0.55 + r2 * 0.28 + r3 * 0.17;
-    float sharpRays = smoothstep(0.28, 0.82, rays);
-    // vertical profile: crisp bright lower hem, long soft falloff overhead
-    float body = smoothstep(-0.22, 0.04, h) * exp(-hh * (1.35 * sharp));
-    float rim = exp(-hh * 7.0);
-    vec3 tint = mix(lowTint, highTint, smoothstep(0.02, 0.55, hh));
-    acc += tint * body * (0.14 + sharpRays * (0.62 + 0.85 * rim)) * (0.9 - fi * 0.18);
+    // folds: noise stretched down y, dragged slightly by the warp
+    float sx = pw.x * freq * (0.85 + fi * 0.20) + fi * 3.7;
+    float folds = foldNoise(vec2(sx, hh * (0.75 + fi * 0.15) + fi * 11.0 + t * 0.05));
+    folds += 0.30 * vnoise(vec2(sx * 2.9 + 5.0, hh * 1.1 + fi * 7.0 - t * 0.07));
+    float streak = smoothstep(0.34, 0.86, folds);
+    streak += 0.55 * smoothstep(0.55, 0.98, folds) * smoothstep(0.55, 0.98, folds);   // bright fold cores
+    // defined folds at the hem dissolve into mist higher up
+    float mist = smoothstep(0.14, 0.62, hh);
+    streak = mix(streak, 0.10 + 0.62 * folds, mist);
+    // vertical envelope: soft below the hem, long dissolve overhead
+    float body = smoothstep(-0.32, 0.03, h) * exp(-hh * (1.15 * sharp));
+    vec3 tint = mix(lowTint, highTint, smoothstep(0.08, 0.60, hh));
+    acc += tint * body * (streak + 0.50 * exp(-abs(h) * 7.0) * (0.4 + 0.6 * streak)) * (0.85 - fi * 0.13);
   }
   col += acc * gain;
   return col;
@@ -249,8 +274,8 @@ vec3 aurora(vec2 q, float rate, float warp, float freq, float sharp,
 
 vec3 modeAurora(vec2 q){           // 1: Aurora, green rays rising into violet sky
   return aurora(q, 1.0, 1.0, 3.2, 0.95,
-    vec3(0.10, 0.52, 0.30), vec3(0.32, 0.14, 0.48),
-    vec3(0.010, 0.014, 0.030), vec3(0.022, 0.016, 0.052), 0.62);
+    vec3(0.07, 0.60, 0.26), vec3(0.34, 0.14, 0.50),
+    vec3(0.008, 0.012, 0.028), vec3(0.018, 0.014, 0.048), 0.70);
 }
 vec3 modeAuroraRose(vec2 q){       // 2: Aurora Rose, slow magenta drift
   return aurora(q, 0.85, 0.90, 3.5, 0.95,
