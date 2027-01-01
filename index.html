@@ -124,17 +124,21 @@
   // s = shader scene index; group = menu section
   const MODES = [
     { name: 'Ripples',  s: 0, group: 'Animation' },
-    { name: 'Caustics', s: 6, group: 'Animation' },
-    { name: 'Mist',     s: 7, group: 'Animation' },
-    { name: 'Bloom',    s: 8, group: 'Animation' },
-    { name: 'Plankton', s: 9, group: 'Animation' },
+    { name: 'Mist',     s: 11, group: 'Animation' },
+    { name: 'Bloom',    s: 12, group: 'Animation' },
+    { name: 'Plankton', s: 13, group: 'Animation' },
     { name: 'Aurora',       s: 1, group: 'Aurora' },
     { name: 'Aurora Rose',  s: 2, group: 'Aurora' },
     { name: 'Aurora Ember', s: 3, group: 'Aurora' },
     { name: 'Aurora Ice',   s: 4, group: 'Aurora' },
-    { name: 'Aurora Storm', s: 5, group: 'Aurora' }
+    { name: 'Aurora Storm', s: 5, group: 'Aurora' },
+    { name: 'Caustics',       s: 6, group: 'Caustics' },
+    { name: 'Caustics Amber', s: 7, group: 'Caustics' },
+    { name: 'Caustics Jade',  s: 8, group: 'Caustics' },
+    { name: 'Caustics Dusk',  s: 9, group: 'Caustics' },
+    { name: 'Caustics Tide',  s: 10, group: 'Caustics' }
   ];
-  const GROUPS = ['Animation', 'Aurora'];
+  const GROUPS = ['Animation', 'Aurora', 'Caustics'];
   const STORE = 'ambient.mode';
 
   /* ------------------------------------------------------------------ shader */
@@ -254,26 +258,50 @@ vec3 modeAuroraStorm(vec2 q){      // 5: Aurora Storm, fast violet over cold blu
     vec3(0.006, 0.007, 0.016), vec3(0.020, 0.014, 0.036), 0.62);
 }
 
-/* ---------- 6: caustics ---------- */
+/* ---------- 6-10: caustics moods ---------- */
 
-vec3 modeCaustics(vec2 q){
-  vec2 p = q * 1.45;
-  float t = uTime * 0.15;
+// one filament field, retuned per mood: scale = filament size, rate = drift,
+// warp = fold amount, sharp = filament thinness, seed = phase offset
+vec3 caustics(vec2 q, float scale, float rate, float warp, float sharp,
+              vec3 tint, vec3 skyLow, vec3 skyHigh, float gain, float seed){
+  vec2 p = q * scale;
+  float t = uTime * rate + seed;
   float c = 0.0;
   for (int i = 0; i < 3; i++){
     float fi = float(i);
-    p += 0.45 * vec2(
+    p += warp * vec2(
       sin(p.y * 1.1 + t * (0.9 + fi * 0.28) + fi * 2.0),
       cos(p.x * 1.0 - t * (0.8 + fi * 0.22) + fi * 1.4));
     float v = abs(sin(p.x * 0.95 + sin(p.y * 1.25 + fi)) + sin(p.y * 0.85 + sin(p.x * 0.8)));
-    c += pow(1.0 - clamp(v * 0.5, 0.0, 1.0), 7.0) * (0.6 - fi * 0.12);
+    c += pow(1.0 - clamp(v * 0.5, 0.0, 1.0), sharp) * (0.6 - fi * 0.12);
   }
-  vec3 col = mix(vec3(0.004, 0.009, 0.015), vec3(0.012, 0.028, 0.04), smoothstep(-0.85, 0.85, q.y));
-  col += vec3(0.32, 0.56, 0.70) * c * 0.30;
+  vec3 col = mix(skyLow, skyHigh, smoothstep(-0.85, 0.85, q.y));
+  col += tint * c * gain;
   return col;
 }
 
-/* ---------- 7: mist ---------- */
+vec3 modeCaustics(vec2 q){         // 6: Caustics, cool blue-teal
+  return caustics(q, 1.45, 0.15, 0.45, 7.0,
+    vec3(0.32, 0.56, 0.70), vec3(0.004, 0.009, 0.015), vec3(0.012, 0.028, 0.04), 0.30, 0.0);
+}
+vec3 modeCausticsAmber(vec2 q){    // 7: Caustics Amber, warm gold over dark umber
+  return caustics(q, 1.35, 0.12, 0.42, 7.5,
+    vec3(0.75, 0.50, 0.18), vec3(0.012, 0.007, 0.004), vec3(0.032, 0.018, 0.010), 0.28, 3.1);
+}
+vec3 modeCausticsJade(vec2 q){     // 8: Caustics Jade, green filaments, tighter weave
+  return caustics(q, 1.55, 0.18, 0.50, 8.0,
+    vec3(0.28, 0.70, 0.42), vec3(0.004, 0.012, 0.010), vec3(0.010, 0.028, 0.024), 0.30, 7.4);
+}
+vec3 modeCausticsDusk(vec2 q){     // 9: Caustics Dusk, slow violet-magenta
+  return caustics(q, 1.40, 0.11, 0.48, 7.0,
+    vec3(0.62, 0.32, 0.62), vec3(0.010, 0.006, 0.018), vec3(0.022, 0.012, 0.036), 0.27, 1.7);
+}
+vec3 modeCausticsTide(vec2 q){     // 10: Caustics Tide, coarse slow swell
+  return caustics(q, 0.95, 0.09, 0.60, 5.0,
+    vec3(0.30, 0.60, 0.82), vec3(0.004, 0.010, 0.018), vec3(0.008, 0.024, 0.044), 0.26, 5.5);
+}
+
+/* ---------- 11: mist ---------- */
 
 vec3 modeMist(vec2 q){
   vec3 col = mix(vec3(0.006, 0.010, 0.014), vec3(0.030, 0.040, 0.042), smoothstep(-0.95, 0.95, q.y));
@@ -294,7 +322,7 @@ vec3 modeMist(vec2 q){
   return col;
 }
 
-/* ---------- 8: bloom (ink in water) ---------- */
+/* ---------- 12: bloom (ink in water) ---------- */
 
 vec3 modeBloom(vec2 q){
   float t = uTime * 0.06;
@@ -314,7 +342,7 @@ vec3 modeBloom(vec2 q){
   return col;
 }
 
-/* ---------- 9: plankton ---------- */
+/* ---------- 13: plankton ---------- */
 
 vec3 modePlankton(vec2 q){
   float t = uTime;
@@ -354,8 +382,12 @@ void main(){
   else if (uMode < 4.5) col = modeAuroraIce(q);
   else if (uMode < 5.5) col = modeAuroraStorm(q);
   else if (uMode < 6.5) col = modeCaustics(q);
-  else if (uMode < 7.5) col = modeMist(q);
-  else if (uMode < 8.5) col = modeBloom(q);
+  else if (uMode < 7.5) col = modeCausticsAmber(q);
+  else if (uMode < 8.5) col = modeCausticsJade(q);
+  else if (uMode < 9.5) col = modeCausticsDusk(q);
+  else if (uMode < 10.5) col = modeCausticsTide(q);
+  else if (uMode < 11.5) col = modeMist(q);
+  else if (uMode < 12.5) col = modeBloom(q);
   else                  col = modePlankton(q);
 
   vec2 vq = q * vec2(0.62, 0.85);

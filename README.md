@@ -18,7 +18,12 @@ The small button in the top-left corner opens a popover that switches the animat
   - **Aurora Ember** — warm amber rays over rust
   - **Aurora Ice** — thin pale cyan bands, nearly still
   - **Aurora Storm** — fast violet curtains over cold blue
-- **Caustics** — thin wavering light filaments
+- **Caustics** section:
+  - **Caustics** — thin wavering light filaments, cool blue-teal
+  - **Caustics Amber** — gold filaments over dark umber
+  - **Caustics Jade** — green filaments, tighter weave
+  - **Caustics Dusk** — slow violet-magenta filaments
+  - **Caustics Tide** — coarse, slow swell of blue filaments
 - **Mist** — warm light shafts fanning through drifting fog
 - **Bloom** — luminous ink plumes spreading through water
 - **Plankton** — slow drifting points of bioluminescence
