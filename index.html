@@ -65,6 +65,11 @@
     transition:background .15s ease, color .15s ease;
   }
   #menu button:hover, #menu button:focus-visible{ background:var(--hover); color:var(--ink-strong); outline:none; }
+  #menu button .lbl{ display:flex; align-items:center; gap:9px; min-width:0; }
+  #menu button .sw{
+    width:11px; height:11px; border-radius:3px; flex:none;
+    box-shadow:inset 0 0 0 1px rgba(255,255,255,.18), 0 0 0 1px rgba(0,0,0,.35);
+  }
   #menu button .mark{ width:5px; height:5px; border-radius:50%; background:rgba(137,196,221,0); transition:background .15s ease, box-shadow .15s ease; }
   #menu button[aria-checked="true"]{ color:var(--ink-strong); }
   #menu button[aria-checked="true"] .mark{ background:#89c4dd; box-shadow:0 0 8px rgba(137,196,221,.55); }
@@ -74,33 +79,11 @@
     border:1px solid rgba(255,255,255,.1); border-radius:4px; padding:3px 5px;
   }
 
-  /* liquid layer: only visible while the card is being pulled out of the button */
-  #liquid{
-    position:fixed; inset:0; z-index:10; pointer-events:none;
-    display:none; filter:url(#goo);
-  }
-  #blob, #source{
-    position:absolute; opacity:0;
-    background:linear-gradient(158deg, rgba(26,26,27,.96) 0%, rgba(15,15,16,.98) 38%, rgba(8,8,9,.99) 100%);
-  }
   #peek{ z-index:12; }
 </style>
 </head>
 <body>
 <canvas id="c" aria-hidden="true"></canvas>
-
-<svg class="defs" width="0" height="0" aria-hidden="true" focusable="false">
-  <defs>
-    <filter id="goo" x="-25%" y="-25%" width="150%" height="150%" color-interpolation-filters="sRGB">
-      <feGaussianBlur id="gooBlur" in="SourceGraphic" stdDeviation="7" result="b"/>
-      <feColorMatrix in="b" mode="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 20 -8"/>
-    </filter>
-  </defs>
-</svg>
-<div id="liquid" aria-hidden="true">
-  <div id="blob"></div>
-  <div id="source"></div>
-</div>
 
 <button id="peek" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="menu" aria-label="Ambient options" title="Options">
   <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true">
@@ -116,27 +99,26 @@
   </button>
 </div>
 
-<script src="vendor/anime.umd.min.js"></script>
 <script>
 (() => {
   'use strict';
 
-  // s = shader scene index; group = menu section
+  // s = shader scene index; group = menu section; color = prominent tint for the swatch
   const MODES = [
-    { name: 'Ripples',  s: 0, group: 'Animation' },
-    { name: 'Mist',     s: 11, group: 'Animation' },
-    { name: 'Bloom',    s: 12, group: 'Animation' },
-    { name: 'Plankton', s: 13, group: 'Animation' },
-    { name: 'Aurora',       s: 1, group: 'Aurora' },
-    { name: 'Aurora Rose',  s: 2, group: 'Aurora' },
-    { name: 'Aurora Ember', s: 3, group: 'Aurora' },
-    { name: 'Aurora Ice',   s: 4, group: 'Aurora' },
-    { name: 'Aurora Storm', s: 5, group: 'Aurora' },
-    { name: 'Caustics',       s: 6, group: 'Caustics' },
-    { name: 'Caustics Amber', s: 7, group: 'Caustics' },
-    { name: 'Caustics Jade',  s: 8, group: 'Caustics' },
-    { name: 'Caustics Dusk',  s: 9, group: 'Caustics' },
-    { name: 'Caustics Tide',  s: 10, group: 'Caustics' }
+    { name: 'Ripples',  s: 0, group: 'Animation', color: '#5c8fb8' },
+    { name: 'Mist',     s: 11, group: 'Animation', color: '#c7a370' },
+    { name: 'Bloom',    s: 12, group: 'Animation', color: '#57338f' },
+    { name: 'Plankton', s: 13, group: 'Animation', color: '#4dd9b8' },
+    { name: 'Aurora',       s: 1, group: 'Aurora', color: '#2aa08c' },
+    { name: 'Aurora Rose',  s: 2, group: 'Aurora', color: '#8f3a73' },
+    { name: 'Aurora Ember', s: 3, group: 'Aurora', color: '#b87832' },
+    { name: 'Aurora Ice',   s: 4, group: 'Aurora', color: '#9ab0d6' },
+    { name: 'Aurora Storm', s: 5, group: 'Aurora', color: '#7a3f9e' },
+    { name: 'Caustics',       s: 6, group: 'Caustics', color: '#6b9dc4' },
+    { name: 'Caustics Amber', s: 7, group: 'Caustics', color: '#e0a347' },
+    { name: 'Caustics Jade',  s: 8, group: 'Caustics', color: '#5fbf80' },
+    { name: 'Caustics Dusk',  s: 9, group: 'Caustics', color: '#b666b6' },
+    { name: 'Caustics Tide',  s: 10, group: 'Caustics', color: '#66b3e6' }
   ];
   const GROUPS = ['Animation', 'Aurora', 'Caustics'];
   const STORE = 'ambient.mode';
@@ -521,151 +503,24 @@ void main(){
   const menu = document.getElementById('menu');
   const list = document.getElementById('modes');
   const fsBtn = document.getElementById('fs');
-  const liquid = document.getElementById('liquid');
-  const blobEl = document.getElementById('blob');
-  const sourceEl = document.getElementById('source');
-
-  // slow=3 in the query string dilates the liquid timeline (used for frame-by-frame checks)
-  const SPEED = Math.max(0.2, Math.min(8, parseFloat(new URLSearchParams(location.search).get('slow')) || 1));
-  // base pace of the liquid popover animation, <1 = faster
-  const PACE = 0.55;
-  const A = window.anime;
   let open = false;
-  let tl = null;
-  let peekX = 33, peekY = 33, cardX = 60, cardY = 14, cardW = 186, cardH = 200;
 
-  // live liquid geometry: blob = the pulled shape, source = the drop at the button
-  const state = { bx: 0, by: 0, bw: 0, bh: 0, br: 0, bo: 0, sw: 0, sh: 0, so: 0 };
-
-  function measure() {
-    peekX = peek.offsetLeft + peek.offsetWidth / 2;
-    peekY = peek.offsetTop + peek.offsetHeight / 2;
-    cardX = menu.offsetLeft;
-    cardY = menu.offsetTop;
-    cardW = menu.offsetWidth;
-    cardH = menu.offsetHeight;
-  }
-  function apply() {
-    blobEl.style.left = state.bx + 'px';
-    blobEl.style.top = state.by + 'px';
-    blobEl.style.width = state.bw + 'px';
-    blobEl.style.height = state.bh + 'px';
-    blobEl.style.borderRadius = state.br + 'px';
-    blobEl.style.opacity = state.bo;
-    sourceEl.style.left = (peekX - state.sw / 2) + 'px';
-    sourceEl.style.top = (peekY - state.sh / 2) + 'px';
-    sourceEl.style.width = state.sw + 'px';
-    sourceEl.style.height = state.sh + 'px';
-    sourceEl.style.opacity = state.so;
-  }
-  function showLiquid(on) {
-    liquid.style.display = on ? 'block' : 'none';
-    liquid.style.filter = on ? 'url(#goo)' : 'none';
-  }
-  function clearMenu() {
-    menu.style.opacity = '';
-    menu.style.transform = '';
-  }
-  function stopAnim() {
-    if (tl) { tl.pause(); tl = null; }
-  }
-
-  // the popover is pulled out of the button like a drop of water: a bulge wells
-  // up at the trigger, the liquid stretches toward the menu footprint, the
-  // source drains away, and the blob settles into the card, which cross-fades in
+  // the popover opens and closes instantly, so the options are there the moment the button is pressed
   function openMenu() {
     if (open) return;
-    const resume = !!tl;
-    stopAnim();
     open = true;
     menu.setAttribute('aria-hidden', 'false');
     peek.setAttribute('aria-expanded', 'true');
     document.body.classList.remove('idle');
-    measure();
-
-    if (reduceMotion.matches || !A) {
-      showLiquid(false);
-      menu.classList.add('open');
-      clearMenu();
-      return;
-    }
-
-    if (!resume) {
-      Object.assign(state, { bx: peekX - 19, by: peekY - 19, bw: 38, bh: 38, br: 19, bo: 1, sw: 32, sh: 32, so: 1 });
-    }
-    apply();
-    showLiquid(true);
-    menu.classList.remove('open');
-    menu.style.opacity = '0';
-
-    const s = SPEED * PACE;
-    tl = A.createTimeline({
-      onComplete: () => {
-        showLiquid(false);
-        clearMenu();
-        menu.classList.add('open');
-        tl = null;
-      }
-    });
-    // the drop at the button swells
-    tl.add(state, { sw: 46, sh: 46, duration: 170 * s, ease: 'outQuad', onUpdate: apply }, 0);
-    // pulled out: a liquid tongue stretches along the top toward the card
-    tl.add(state, { bx: peekX - 9, by: peekY - 11, bw: cardW + 10, bh: 46, br: 22, duration: 330 * s, ease: 'outCubic', onUpdate: apply }, 90 * s);
-    // the far end swells into the card volume and peels off the source
-    tl.add(state, { bx: cardX - 2, by: cardY, bw: cardW + 4, bh: cardH + 4, br: 16, duration: 360 * s, ease: 'outCubic', onUpdate: apply }, 330 * s);
-    // the source drains away as the liquid leaves it
-    tl.add(state, { sw: 0, sh: 0, so: 0, duration: 300 * s, ease: 'inQuad', onUpdate: apply }, 350 * s);
-    // settles into the card shape with a small overshoot
-    tl.add(state, { bx: cardX, by: cardY, bw: cardW, bh: cardH, br: 10, duration: 320 * s, ease: 'outBack(1.1)', onUpdate: apply }, 690 * s);
-    // liquid dissolves while the real card fades in
-    tl.add(state, { bo: 0, duration: 240 * s, ease: 'outQuad', onUpdate: apply }, 800 * s);
-    tl.add(menu, { opacity: [0, 1], translateY: [-4, 0], scale: [0.985, 1], duration: 220 * s, ease: 'outQuad' }, 790 * s);
-    tl.play();
+    menu.classList.add('open');
   }
 
-  // and flows back into the button when closing
   function closeMenu() {
-    if (!open && !tl) return;
-    const resume = !!tl;
-    stopAnim();
+    if (!open) return;
     open = false;
     menu.setAttribute('aria-hidden', 'true');
     peek.setAttribute('aria-expanded', 'false');
-    measure();
-
-    if (reduceMotion.matches || !A) {
-      showLiquid(false);
-      menu.classList.remove('open');
-      clearMenu();
-      return;
-    }
-
-    if (!resume) {
-      Object.assign(state, { bx: cardX, by: cardY, bw: cardW, bh: cardH, br: 10, bo: 1, sw: 0, sh: 0, so: 0 });
-    } else {
-      state.bo = 1;
-    }
-    apply();
-    showLiquid(true);
     menu.classList.remove('open');
-
-    const s = SPEED * PACE;
-    tl = A.createTimeline({
-      onComplete: () => {
-        showLiquid(false);
-        clearMenu();
-        tl = null;
-      }
-    });
-    tl.add(menu, { opacity: [1, 0], scale: [1, 0.985], translateY: [0, -3], duration: 130 * s, ease: 'outQuad' }, 0);
-    // the card body turns back into a tongue and is drawn back toward the button
-    tl.add(state, { bx: peekX - 7, by: peekY - 11, bw: cardW + 6, bh: 46, br: 20, duration: 300 * s, ease: 'inOutCubic', onUpdate: apply }, 0);
-    // the drop at the button re-forms to swallow it
-    tl.add(state, { sw: 46, sh: 46, so: 1, duration: 200 * s, ease: 'outQuad', onUpdate: apply }, 210 * s);
-    // the tongue retracts into the source and both drain back into the button
-    tl.add(state, { bx: peekX - 19, by: peekY - 19, bw: 38, bh: 38, br: 19, duration: 280 * s, ease: 'inCubic', onUpdate: apply }, 260 * s);
-    tl.add(state, { sw: 0, sh: 0, so: 0, bo: 0, duration: 170 * s, ease: 'inQuad', onUpdate: apply }, 500 * s);
-    tl.play();
   }
 
   function close() { closeMenu(); }
@@ -688,7 +543,7 @@ void main(){
       b.setAttribute('role', 'menuitemradio');
       b.setAttribute('aria-checked', String(i === mode));
       b.dataset.mode = i;
-      b.innerHTML = '<span>' + m.name + '</span><span class="mark"></span>';
+      b.innerHTML = '<span class="lbl"><span class="sw" style="background:' + m.color + '"></span>' + m.name + '</span><span class="mark"></span>';
       b.addEventListener('click', () => {
         mode = i;
         localStorage.setItem(STORE, m.name);
