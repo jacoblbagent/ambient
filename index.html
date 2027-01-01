@@ -56,7 +56,7 @@
   }
   #menu.open{ opacity:1; transform:none; pointer-events:auto; }
   #menu .cap{
-    padding:6px 10px 4px; font-size:10px; letter-spacing:.11em; text-transform:uppercase;
+    padding:5px 10px 4px; font-size:10px; letter-spacing:.11em; text-transform:uppercase;
     color:rgba(230,240,248,.34);
   }
   #menu button{
@@ -108,14 +108,14 @@
   const MODES = [
     { name: 'Ripples',  s: 0, group: 'Animation', color: '#5c8fb8' },
     { name: 'Plankton', s: 13, group: 'Animation', color: '#4dd9b8' },
-    { name: 'Bloom',       s: 12, group: 'Bloom & Mist', color: '#57338f' },
-    { name: 'Bloom Rose',  s: 17, group: 'Bloom & Mist', color: '#b0508a' },
-    { name: 'Bloom Ember', s: 18, group: 'Bloom & Mist', color: '#c8792e' },
-    { name: 'Bloom Jade',  s: 19, group: 'Bloom & Mist', color: '#3f9a6a' },
-    { name: 'Mist',      s: 11, group: 'Bloom & Mist', color: '#c7a370' },
-    { name: 'Mist Dusk', s: 14, group: 'Bloom & Mist', color: '#9b6bb0' },
-    { name: 'Mist Dawn', s: 15, group: 'Bloom & Mist', color: '#d98f6a' },
-    { name: 'Mist Sea',  s: 16, group: 'Bloom & Mist', color: '#6fa8b8' },
+    { name: 'Bloom',       s: 12, group: 'Bloom', color: '#57338f' },
+    { name: 'Bloom Rose',  s: 17, group: 'Bloom', color: '#b0508a' },
+    { name: 'Bloom Ember', s: 18, group: 'Bloom', color: '#c8792e' },
+    { name: 'Bloom Jade',  s: 19, group: 'Bloom', color: '#3f9a6a' },
+    { name: 'Mist',      s: 11, group: 'Mist', color: '#c7a370' },
+    { name: 'Mist Dusk', s: 14, group: 'Mist', color: '#9b6bb0' },
+    { name: 'Mist Dawn', s: 15, group: 'Mist', color: '#d98f6a' },
+    { name: 'Mist Sea',  s: 16, group: 'Mist', color: '#6fa8b8' },
     { name: 'Aurora',       s: 1, group: 'Aurora', color: '#2aa08c' },
     { name: 'Aurora Rose',  s: 2, group: 'Aurora', color: '#8f3a73' },
     { name: 'Aurora Ember', s: 3, group: 'Aurora', color: '#b87832' },
@@ -127,7 +127,7 @@
     { name: 'Caustics Dusk',  s: 9, group: 'Caustics', color: '#b666b6' },
     { name: 'Caustics Tide',  s: 10, group: 'Caustics', color: '#66b3e6' }
   ];
-  const GROUPS = ['Animation', 'Bloom & Mist', 'Aurora', 'Caustics'];
+  const GROUPS = ['Animation', 'Bloom', 'Mist', 'Aurora', 'Caustics'];
   const STORE = 'ambient.mode';
 
   /* ------------------------------------------------------------------ shader */

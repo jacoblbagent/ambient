@@ -24,11 +24,12 @@ The small button in the top-left corner opens a popover that switches the animat
   - **Caustics Jade** — green filaments, tighter weave
   - **Caustics Dusk** — slow violet-magenta filaments
   - **Caustics Tide** — coarse, slow swell of blue filaments
-- **Bloom & Mist** section:
+- **Bloom** section:
   - **Bloom** — luminous blue-teal ink plumes with violet depth
   - **Bloom Rose** — slow magenta ink with a pale rose rim
   - **Bloom Ember** — amber ink over rust
   - **Bloom Jade** — green ink, tight swirl
+- **Mist** section:
   - **Mist** — warm light shafts fanning through drifting fog
   - **Mist Dusk** — slow violet haze, light from the left
   - **Mist Dawn** — low rose-gold sun inside the frame
