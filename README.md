@@ -14,6 +14,9 @@ The small button in the top-left corner opens a popover that switches the animat
 - **Ripples** — slow concentric rings on dark water (default)
 - **Aurora** — soft vertical rays hanging from a drifting band
 - **Caustics** — thin wavering light filaments
+- **Mist** — warm light shafts fanning through drifting fog
+- **Bloom** — luminous ink plumes spreading through water
+- **Plankton** — slow drifting points of bioluminescence
 
 The choice is stored in `localStorage`. `prefers-reduced-motion` holds a single still frame instead of animating, and opens/closes the menu without motion.
 

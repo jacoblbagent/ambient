@@ -122,7 +122,7 @@
 (() => {
   'use strict';
 
-  const MODES = ['Ripples', 'Aurora', 'Caustics'];
+  const MODES = ['Ripples', 'Aurora', 'Caustics', 'Mist', 'Bloom', 'Plankton'];
   const STORE = 'ambient.mode';
 
   /* ------------------------------------------------------------------ shader */
@@ -144,6 +144,26 @@ float hash21(vec2 p){
   return fract(p.x * p.y);
 }
 float ease(float x){ return x * x * (3.0 - 2.0 * x); }
+float vnoise(vec2 p){
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  float a = hash21(i);
+  float b = hash21(i + vec2(1.0, 0.0));
+  float c = hash21(i + vec2(0.0, 1.0));
+  float d = hash21(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+float fbm(vec2 p){
+  float s = 0.0;
+  float a = 0.5;
+  for (int i = 0; i < 4; i++){
+    s += a * vnoise(p);
+    p = p * 2.03 + vec2(11.7, 5.3);
+    a *= 0.5;
+  }
+  return s;
+}
 
 /* ---------- 0: ripples ---------- */
 
@@ -211,12 +231,86 @@ vec3 modeCaustics(vec2 q){
   return col;
 }
 
+/* ---------- 3: mist ---------- */
+
+vec3 modeMist(vec2 q){
+  vec3 col = mix(vec3(0.006, 0.010, 0.014), vec3(0.030, 0.040, 0.042), smoothstep(-0.95, 0.95, q.y));
+  vec2 src = vec2(0.34, 1.18);                 // light source above the frame
+  vec2 d = q - src;
+  float r = length(d);
+  float a = atan(d.x, -d.y);                   // angle around straight down
+  float n1 = vnoise(vec2(a * 4.6 + uTime * 0.025, 3.1));
+  float n2 = vnoise(vec2(a * 10.5 - uTime * 0.035, 8.2));
+  float rays = smoothstep(0.30, 0.78, n1 * 0.75 + n2 * 0.25);
+  rays = pow(rays, 1.3);
+  float fog = fbm(q * vec2(0.95, 1.35) + vec2(-uTime * 0.015, uTime * 0.006));
+  float veil = smoothstep(0.34, 0.78, fog);
+  float fall = exp(-r * 0.80) * smoothstep(0.02, 0.30, r);
+  col += vec3(0.78, 0.64, 0.44) * rays * fall * (0.35 + 0.65 * veil) * 0.95;
+  col += vec3(0.14, 0.19, 0.20) * veil * 0.30;
+  col += vec3(0.62, 0.50, 0.32) * exp(-r * r * 1.5) * 0.26;
+  return col;
+}
+
+/* ---------- 4: bloom (ink in water) ---------- */
+
+vec3 modeBloom(vec2 q){
+  float t = uTime * 0.06;
+  vec2 p = q * 1.05;
+  vec2 w1 = vec2(sin(p.y * 0.9 + t * 1.9), cos(p.x * 0.8 - t * 1.5));
+  vec2 w2 = vec2(sin((p.y + w1.x * 0.8) * 1.8 - t * 1.3), cos((p.x + w1.y * 0.8) * 1.6 + t * 1.1));
+  vec2 pp = p + w1 * 0.85 + w2 * 0.30 + vec2(t * 0.5, -t * 0.3);
+  float n = fbm(pp);
+  float fine = fbm(pp * 2.1 + vec2(3.7, 1.9) + vec2(-t * 0.4, t * 0.3));
+  float env = exp(-dot(q, q) * 0.85);
+  float dens = smoothstep(0.34, 0.74, n + 0.16 * env);
+  float fil = smoothstep(0.40, 0.78, fine + 0.10 * env);
+  vec3 col = mix(vec3(0.004, 0.007, 0.012), vec3(0.010, 0.016, 0.026), smoothstep(-0.9, 0.9, q.y));
+  col += vec3(0.05, 0.28, 0.34) * dens * (0.30 + 0.55 * fil) * 0.85;
+  col += vec3(0.34, 0.20, 0.56) * dens * dens * fil * 0.95;
+  col += vec3(0.60, 0.76, 0.82) * pow(dens * fil, 2.0) * 0.55;
+  return col;
+}
+
+/* ---------- 5: plankton ---------- */
+
+vec3 modePlankton(vec2 q){
+  float t = uTime;
+  vec3 col = mix(vec3(0.002, 0.006, 0.012), vec3(0.004, 0.016, 0.026), smoothstep(-0.9, 0.9, q.y));
+  float acc = 0.0;
+  for (int i = 0; i < 4; i++){
+    float fi = float(i);
+    float sc = 2.4 + fi * 1.8;
+    vec2 g = q * sc;
+    g.y -= t * (0.045 + fi * 0.012) * sc * 0.5;
+    g.x += 0.7 * sin(g.y * 0.24 + fi * 2.1 + t * 0.06);
+    vec2 id = floor(g);
+    vec2 f = fract(g) - 0.5;
+    float r1 = hash21(id + fi * 31.7);
+    float r2 = hash21(id + 17.3 + fi * 11.1);
+    float present = step(0.36, r2);
+    vec2 off = (vec2(hash21(id + 3.1), hash21(id + 9.7)) - 0.5) * 0.45;
+    float dd = length(f - off);
+    float rad = (0.013 + 0.023 * r1) * (1.0 + fi * 0.22);
+    float core = smoothstep(rad, 0.0, dd);
+    float halo = smoothstep(rad * 3.0, 0.0, dd);
+    float tw = 0.55 + 0.45 * sin(t * (0.35 + r1 * 0.5) + r2 * 40.0);
+    acc += present * (core * core * 0.9 + halo * halo * 0.25) * tw / (1.0 + fi * 0.35);
+  }
+  col += vec3(0.30, 0.85, 0.72) * acc * 1.10;
+  col += vec3(0.10, 0.40, 0.36) * acc * 0.40;
+  return col;
+}
+
 void main(){
   vec2 q = (gl_FragCoord.xy * 2.0 - uRes.xy) / min(uRes.x, uRes.y);
   vec3 col;
   if (uMode < 0.5)      col = modeRipples(q);
   else if (uMode < 1.5) col = modeAurora(q);
-  else                  col = modeCaustics(q);
+  else if (uMode < 2.5) col = modeCaustics(q);
+  else if (uMode < 3.5) col = modeMist(q);
+  else if (uMode < 4.5) col = modeBloom(q);
+  else                  col = modePlankton(q);
 
   vec2 vq = q * vec2(0.62, 0.85);
   col *= 1.0 - 0.42 * smoothstep(0.35, 1.7, length(vq));
